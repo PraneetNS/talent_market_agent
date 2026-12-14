@@ -1,0 +1,64 @@
+{
+  "summary": "In Bangalore, there were 132 relevant postings found within the 14-day search window. Of dated relevant postings, 52% were from the last 7 days and 98% from the last 14 days, with a median age of 6.5 days. Pay was disclosed in 7% of relevant postings, showing a median disclosed annual pay of INR 2,000,000, and leading skills mentioned in posting text include SQL, SAP, and Python.",
+  "insights": [
+    {
+      "statement": "There were 132 relevant postings found out of 180 fetched within the 14-day search window.",
+      "confidence": "High",
+      "postings_behind": 132
+    },
+    {
+      "statement": "Of dated relevant postings, 52% were from the last 7 days and 98% from the last 14 days with a median age of 6.5 days.",
+      "confidence": "High",
+      "postings_behind": 132
+    },
+    {
+      "statement": "Pay was disclosed in 7% of relevant postings, corresponding to 9 of 132 postings.",
+      "confidence": "High",
+      "postings_behind": 132
+    },
+    {
+      "statement": "The median disclosed annual pay was INR 2,000,000 with the middle 50% ranging from INR 1,600,000 to 2,150,000.",
+      "confidence": "Low",
+      "postings_behind": 9
+    },
+    {
+      "statement": "There were 83 distinct employers, and the top five accounted for 18% of relevant postings.",
+      "confidence": "High",
+      "postings_behind": 132
+    },
+    {
+      "statement": "SQL is mentioned in the text of 7 of 132 relevant postings (5%).",
+      "confidence": "Low",
+      "postings_behind": 7
+    }
+  ],
+  "recommendations": {
+    "suggested_title": "Data Analyst",
+    "salary_band": "INR 1,600,000 - 2,150,000 per year (Low confidence: middle 50% of 9 disclosed salaries)",
+    "top_skills": [
+      "SQL",
+      "SAP",
+      "Python",
+      "ServiceNow"
+    ]
+  },
+  "hiring_outlook": {
+    "label": "Competitive",
+    "reason": "Demand-side signals show 132 relevant postings across 83 distinct employers, suggesting pay and ad quality matter."
+  },
+  "run_notes": {
+    "questions_asked": [],
+    "answers_given": [],
+    "postings_analysed": 132,
+    "assumptions": [
+      "Currency assumed to be INR based on location",
+      "Work mode was not specified and was ignored in the search.",
+      "Seniority was not specified and was ignored in the search.",
+      "Search plan edited by user: title_variants ['Data Analyst', 'Business Analyst', 'Data Analytics Specialist'] -> ['Data Analyst', 'Business Analyst'], max_days_old 30 -> 14",
+      "Salary statistics use only disclosed salaries (9 of 132 relevant postings); Adzuna-predicted salaries are excluded.",
+      "Adzuna returns shortened job descriptions, so skill counts are lower bounds and the percentages understate true demand.",
+      "The fetch cap (100 postings) was reached, so counts are a lower bound on open jobs, not the full market size.",
+      "Hiring outlook is inferred from demand-side posting data only; candidate supply was not measured."
+    ]
+  }
+}

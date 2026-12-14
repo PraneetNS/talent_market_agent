@@ -19,7 +19,10 @@ flowchart TD
     refine --> refine_route{route_after_refine}
     refine_route -->|Role identified| plan
     refine_route -->|No role identified| brief[write_brief]
-    plan --> fetch[fetch]
+    plan --> approve[approve_plan]
+    approve -->|Review off| fetch[fetch]
+    approve -->|Review on| plan_pause["Interrupt for plan approval"]
+    plan_pause -->|Resume with approval or edits| fetch
     fetch --> enough[check_enough]
     enough --> check_route{route_after_check}
     check_route -->|Sparse and retry available| broaden[broaden]
@@ -33,7 +36,7 @@ flowchart TD
     brief --> finish([End])
 ```
 
-The CLI initializes each top-level field. The table also shows the location fields nested in the search plan and retrieved postings.
+The graph can pause for clarification before planning and for an optional plan review before the first search. Both pauses resume on the same thread. If the search later broadens, the brief discloses the wider scope. The CLI initializes each top-level field. The table also shows the location fields nested in the search plan and retrieved postings.
 
 | ScoutState field | Type | Why it exists | Node that writes it |
 | --- | --- | --- | --- |
@@ -42,10 +45,10 @@ The CLI initializes each top-level field. The table also shows the location fiel
 | `needs_clarification` | `bool` | Routes ambiguous requests to the user. | `check_clarity` |
 | `clarifying_questions` | `list[str]` | Records the questions presented in the CLI. | `check_clarity` |
 | `clarifying_answers` | `list[str]` | Carries the answers into refinement and the brief. | `clarify` |
-| `search_plan` | `SearchPlan \| None` | Stores the role variants, geography, date window, and posting target. | `plan`, `broaden` |
-| `search_plan.location_aliases` | `list[str]` | Lists spellings of the effective search location. | `plan`, `broaden` |
-| `search_plan.broader_location` | `str` | Stores the optional state or regional fallback. | `plan` |
-| `search_plan.location_widened` | `bool` | Marks when the brief covers the wider region. | `plan`, `broaden` |
+| `search_plan` | `SearchPlan \| None` | Stores the role variants, geography, date window, and posting target. | `plan`, `approve_plan`, `broaden` |
+| `search_plan.location_aliases` | `list[str]` | Lists spellings of the effective search location. | `plan`, `approve_plan`, `broaden` |
+| `search_plan.broader_location` | `str` | Stores the optional state or regional fallback. | `plan`, `approve_plan` |
+| `search_plan.location_widened` | `bool` | Marks when the brief covers the wider region. | `plan`, `approve_plan`, `broaden` |
 | `postings` | `list[Posting]` | Retains deduplicated results across searches. | `fetch` |
 | `postings[].location_area` | `list[str]` | Retains Adzuna's geographic hierarchy for scope checks. | `fetch` through the Adzuna tool |
 | `retry_count` | `int` | Caps broadening at two retries. | `broaden` |
@@ -53,7 +56,7 @@ The CLI initializes each top-level field. The table also shows the location fiel
 | `batch_results` | `Annotated[list[BatchAnalysis], operator.add]` | Collects parallel batch results using a list reducer. | `analyse_batch` |
 | `merged_analysis` | `dict \| None` | Stores the combined evidence used to draft the brief. | `merge_analysis` |
 | `brief` | `MarketBrief \| None` | Gives the CLI a validated result to display and export. | `write_brief` |
-| `assumptions` | `Annotated[list[str], operator.add]` | Accumulates defaults, search changes, and evidence limits. | `refine_request`, `plan`, `broaden`, `check_enough`, `merge_analysis`, `write_brief` |
+| `assumptions` | `Annotated[list[str], operator.add]` | Accumulates defaults, search changes, and evidence limits. | `refine_request`, `plan`, `approve_plan`, `broaden`, `check_enough`, `merge_analysis`, `write_brief` |
 | `errors` | `Annotated[list[str], operator.add]` | Preserves recoverable search, extraction, and drafting errors. | `fetch`, `analyse_batch`, `write_brief` |
 
 ## Setup
@@ -84,19 +87,24 @@ Fill in `.env` with `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` from the [Adzuna develo
 
 ```
 python scripts/run_cli.py "Data Analyst, Bangalore"
+python scripts/run_cli.py "Data Analyst, Bangalore" --review-plan
 python scripts/run_cli.py "Engineer, Texas" --save-dir samples/my_run
 python scripts/test_analysis.py
 python scripts/test_edge_cases.py
 ```
 
-When prompted, type one answer per question. The CLI resumes the paused graph in the same process using its thread ID. Blank or vague answers are recorded and the run proceeds with stated assumptions where it can. A request without an identifiable role finishes without a search.
+At a clarification pause, type one answer per question. Blank or vague answers are recorded and the run proceeds with stated assumptions where it can. A request without an identifiable role finishes without a search.
+
+At a plan approval pause, press Enter to approve or type `e` to edit the title variants, location, date window, or posting target. Enter title variants separated by commas. Leave an edit blank to keep the proposed value. The brief records approval, applied edits, and invalid edits that were ignored. The CLI resumes either pause in the same process using its thread ID.
 
 The Markdown brief prints to the terminal. With `--save-dir`, the CLI creates the selected folder and writes `brief.md`, `brief.json`, and `qa.json` there. The two test scripts exercise deterministic behavior without API credentials.
 
 ## Sample runs
 
-- [Data Analyst, Bangalore](samples/01_clear_data_analyst_bangalore/) went directly to search. Of 64 title matches, the location filter excluded none and analysis confirmed 54.
-- [Engineer, Texas](samples/02_ambiguous_engineer_texas/) paused and resumed with Software Engineering and Austin as the answers. Analysis confirmed all 59 title matches, including 42 admitted by the Travis County heuristic.
+- [Data Analyst, Bangalore](samples/01_clear_data_analyst_bangalore/) went directly to search. Of 130 postings retrieved, 61 matched the title and location, and analysis confirmed 60.
+- [Engineer, Texas](samples/02_ambiguous_engineer_texas/) paused and resumed with Software Engineering and Austin as the answers. Of 139 postings retrieved, 138 matched the title and location, including 66 admitted by the Travis County heuristic, and analysis confirmed 101.
+- [Data Analyst, Bangalore, plan approved](samples/03_plan_approved_data_analyst_bangalore/) was run with `--review-plan` and approved unchanged: 183 retrieved, 146 title matches, 145 confirmed.
+- [Data Analyst, Bangalore, plan edited](samples/04_plan_edited_data_analyst_bangalore/) dropped the Data Analytics Specialist variant and narrowed the window to 14 days: 180 retrieved, 132 title matches, 132 confirmed. The brief records the edit.
 
 These samples are snapshots of live Adzuna data from 14 December 2026, so counts and pay figures will differ on a later run.
 
@@ -104,11 +112,12 @@ These samples are snapshots of live Adzuna data from 14 December 2026, so counts
 
 - Gemini reads requests, judges posting text, and drafts the narrative. Python computes counts, rates, salary statistics, and confidence.
 - Broadening and batch selection require both a title match and a location match. A title must include all meaningful tokens from a variant. A location alias can match an area entry or appear as a whole word in the display location. A strict area match below the state level can also identify a county. The filter accepts other postings in that county as a metro heuristic and discloses those inclusions in the brief. Gemini checks the remaining postings for occupational fit.
-- The first retry expands the date window from 30 to 60 days and keeps the requested location. The second expands it to 90 days, adds the plain role as a variant when needed, and uses the broader region when the plan has one. The brief identifies that wider scope.
+- The title filter normalizes role synonyms and trailing plural `s` on both sides. The planner is instructed to include the broadest common title as a variant so a qualifier like Rust does not become mandatory for every match.
+- The first retry expands the default 30-day window to 60 days and keeps the requested location. The second brings it to 90 days, adds the plain role as a variant when needed, and uses the broader region when the plan has one. A longer user-approved window stays in force. The brief identifies any wider location.
 - Predicted pay is excluded because it comes from the data provider's estimate. Disclosed amounts are annualized. A pay band needs at least five observations.
 - Confidence follows the evidence count for each finding. High starts at 50 postings, Medium covers 15–49, and Low covers fewer than 15. Small samples are directional, even if the overall search is larger.
 - Annual salary bounds are deliberately wide sanity checks, not market estimates. Below the currency's floor, the code tests hourly annualization first, then monthly annualization. It retains the first plausible value, omits values that still fail, and reports both adjustments. See [the bounds](src/scout/analysis.py).
-- `interrupt()` is the first operation in `clarify` because LangGraph restarts the node on resume. Keeping external calls out of that node prevents duplicate side effects.
+- Clarification and plan review pause before doing work because LangGraph restarts the node on resume. Plan review is opt-in so routine searches keep their existing flow while reviewers can revise the scope before the first fetch.
 - Descriptions sent to Gemini are capped at 600 characters. Up to 200 matches are analysed in one batch to avoid splitting a moderate sample. Larger samples use groups of 100, which fit comfortably in context and keep large requests manageable.
 - The CLI caps parallel batch work at three. On a structured Gemini call, a rate-limit or quota error retries the same request after waits of 4, 8, and 16 seconds plus small jitter. Those waits use a separate budget from malformed-output retries.
 
@@ -120,4 +129,4 @@ These samples are snapshots of live Adzuna data from 14 December 2026, so counts
 - When the fetch cap is reached, the retrieved counts are a lower bound. The agent does not measure the full market size.
 - `MemorySaver` is in-process only. If the process exits during a pause, the run is lost.
 - When Adzuna supplies no currency, the agent falls back to the search country or the user's explicit currency. It does not verify each employer's intended currency or convert between currencies.
-- The graph allows one clarification pause. If the role remains unknown, it skips searching, and if only the location remains unknown, it searches the United States nationwide and records the assumption.
+- The graph allows one clarification pause and one optional plan review. If the role remains unknown, it skips searching. If only the location remains unknown, it searches the United States nationwide and records the assumption.

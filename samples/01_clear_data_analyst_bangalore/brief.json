@@ -1,35 +1,35 @@
 {
-  "summary": "The search covers Bangalore. Relevant postings found total 54 out of 109 fetched within the 30-day search window, with 37% from the last 7 days and 74% from the last 14 days, and a median age of 10.0 days. Pay was disclosed in 7% of relevant postings, while leading skills mentioned in posting text include SQL and Python.",
+  "summary": "In Bangalore, there were 60 relevant postings found within the 30-day search window, with 40% of dated relevant postings from the last 7 days and 77% from the last 14 days. Pay was disclosed in 7% of relevant postings (4 of 60). SQL and Python are among the leading skills mentioned in posting text.",
   "insights": [
     {
-      "statement": "There were 54 relevant postings found out of 109 fetched within the 30-day search window.",
+      "statement": "There were 60 relevant postings found out of 130 fetched within the 30-day search window.",
       "confidence": "High",
-      "postings_behind": 54
+      "postings_behind": 60
     },
     {
-      "statement": "Of dated relevant postings, 37% were from the last 7 days and 74% from the last 14 days with a median age of 10.0 days.",
+      "statement": "The search covers Bangalore.",
       "confidence": "High",
-      "postings_behind": 54
+      "postings_behind": 60
     },
     {
-      "statement": "There were 45 distinct employers, and the top five accounted for 20% of relevant postings.",
+      "statement": "Of dated relevant postings, 40% were from the last 7 days and 77% from the last 14 days, with a median age of 9.7 days.",
       "confidence": "High",
-      "postings_behind": 54
+      "postings_behind": 60
     },
     {
-      "statement": "7% of relevant postings disclosed pay.",
+      "statement": "There were 53 distinct employers, and the top five accounted for 17% of relevant postings.",
       "confidence": "High",
-      "postings_behind": 54
+      "postings_behind": 60
     },
     {
-      "statement": "SQL is mentioned in the text of 6 of 54 relevant postings (11%).",
+      "statement": "Only 7% of relevant postings disclosed pay, amounting to 4 of 60 postings.",
+      "confidence": "High",
+      "postings_behind": 60
+    },
+    {
+      "statement": "SQL is mentioned in the text of 6 of 60 relevant postings (10%).",
       "confidence": "Low",
       "postings_behind": 6
-    },
-    {
-      "statement": "Python is mentioned in the text of 3 of 54 relevant postings (6%).",
-      "confidence": "Low",
-      "postings_behind": 3
     }
   ],
   "recommendations": {
@@ -40,26 +40,26 @@
       "Python",
       "Power BI",
       "PySpark",
-      "Business Intelligence",
-      "Data Science"
+      "DAX",
+      "Power Query"
     ]
   },
   "hiring_outlook": {
     "label": "Competitive",
-    "reason": "Demand-side signals show 54 relevant postings across 45 distinct employers, suggesting pay and ad quality matter."
+    "reason": "Demand-side signals show 60 relevant postings across 53 distinct employers, suggesting pay and ad quality matter."
   },
   "run_notes": {
     "questions_asked": [],
     "answers_given": [],
-    "postings_analysed": 54,
+    "postings_analysed": 60,
     "assumptions": [
       "Currency assumed to be INR based on location",
       "Work mode was not specified and was ignored in the search.",
       "Seniority was not specified and was ignored in the search.",
-      "Salary statistics use only disclosed salaries (4 of 54 relevant postings); Adzuna-predicted salaries are excluded.",
+      "Salary statistics use only disclosed salaries (4 of 60 relevant postings); Adzuna-predicted salaries are excluded.",
       "Adzuna returns shortened job descriptions, so skill counts are lower bounds and the percentages understate true demand.",
       "The fetch cap (100 postings) was reached, so counts are a lower bound on open jobs, not the full market size.",
-      "10 of 64 title-matched postings were rejected as a different role.",
+      "1 of 61 title-matched postings were rejected as a different role.",
       "Hiring outlook is inferred from demand-side posting data only; candidate supply was not measured."
     ]
   }

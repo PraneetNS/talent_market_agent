@@ -17,11 +17,40 @@ from scout.render import brief_to_markdown
 from scout.state import ScoutState
 
 
+def _plan_decision(plan: dict) -> dict:
+    """Let the reviewer keep proposed values by leaving the edit prompts blank."""
+    titles = ", ".join(plan["title_variants"])
+    print("Search plan approval")
+    print(f"Title variants: {titles}")
+    print(f"Location: {plan['location']}")
+    print(f"Date window: {plan['max_days_old']} days")
+    print(f"Target postings: {plan['target_postings']}")
+    if input("Press Enter to approve, or type e to edit\n> ").strip().lower() != "e":
+        return {"action": "approve"}
+
+    entered_titles = input(f"Title variants, comma-separated [{titles}]\n> ").strip()
+    location = input(f"Location [{plan['location']}]\n> ").strip()
+    decision = {
+        "action": "edit",
+        "title_variants": [title.strip() for title in entered_titles.split(",") if title.strip()]
+        if entered_titles else None,
+        "location": location or None,
+    }
+    for field, label in (("max_days_old", "Date window in days"), ("target_postings", "Target postings")):
+        value = input(f"{label} [{plan[field]}]\n> ").strip()
+        try:
+            decision[field] = int(value) if value else None
+        except ValueError:
+            decision[field] = value
+    return decision
+
+
 def main() -> None:
     """Run one hiring request and report the evidence gathered before analysis."""
     parser = argparse.ArgumentParser(description="Collect talent market postings.")
     parser.add_argument("hiring_request", help="Role and location to search for.")
     parser.add_argument("--thread-id", default=str(uuid4()))
+    parser.add_argument("--review-plan", action="store_true", help="Pause to review the search plan.")
     parser.add_argument("--save-dir", type=Path, help="Save the brief and clarification answers here.")
     args = parser.parse_args()
 
@@ -42,13 +71,19 @@ def main() -> None:
         "errors": [],
     }
     graph = build_graph()
-    config = {"configurable": {"thread_id": args.thread_id}, "max_concurrency": 3}
+    config = {
+        "configurable": {"thread_id": args.thread_id, "review_plan": args.review_plan},
+        "max_concurrency": 3,
+    }
     result = graph.invoke(initial_state, config=config)
     while result.get("__interrupt__"):
-        questions = result["__interrupt__"][0].value["questions"]
-        print("Clarifying questions")
-        answers = [input(f"{question}\n> ") for question in questions]
-        result = graph.invoke(Command(resume=answers), config=config)
+        pause = result["__interrupt__"][0].value
+        if pause["type"] == "plan_approval":
+            response = _plan_decision(pause["plan"])
+        else:
+            print("Clarifying questions")
+            response = [input(f"{question}\n> ") for question in pause["questions"]]
+        result = graph.invoke(Command(resume=response), config=config)
 
     request = result["request"]
     plan = result["search_plan"]

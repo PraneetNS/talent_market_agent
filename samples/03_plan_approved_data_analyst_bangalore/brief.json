@@ -1,0 +1,67 @@
+{
+  "summary": "Found 145 relevant postings out of 183 fetched within the 30-day search window, and of dated relevant postings, 35% were from the last 7 days and 73% from the last 14 days. Median disclosed annual pay was INR 1,525,000. SQL is mentioned in the text of 7 of 145 relevant postings (5%).",
+  "insights": [
+    {
+      "statement": "There were 145 relevant postings found out of 183 fetched within the 30-day search window.",
+      "confidence": "High",
+      "postings_behind": 145
+    },
+    {
+      "statement": "Of dated relevant postings, 35% were from the last 7 days and 73% from the last 14 days, with a median age of 9.9 days.",
+      "confidence": "High",
+      "postings_behind": 145
+    },
+    {
+      "statement": "There were 98 distinct employers, and many employers only accounted for the top five representing 14% of relevant postings.",
+      "confidence": "High",
+      "postings_behind": 145
+    },
+    {
+      "statement": "4% of relevant postings disclosed pay, amounting to 6 of 145 postings.",
+      "confidence": "High",
+      "postings_behind": 145
+    },
+    {
+      "statement": "Median disclosed annual pay was INR 1,525,000 with the middle 50% spanning from INR 887,500 to 1,825,000.",
+      "confidence": "Low",
+      "postings_behind": 6
+    },
+    {
+      "statement": "SQL is mentioned in the text of 7 of 145 relevant postings (5%).",
+      "confidence": "Low",
+      "postings_behind": 7
+    }
+  ],
+  "recommendations": {
+    "suggested_title": "Data Analyst",
+    "salary_band": "INR 887,500 - 1,825,000 per year (Low confidence: middle 50% of 6 disclosed salaries)",
+    "top_skills": [
+      "SQL",
+      "SAP",
+      "Python",
+      "Salesforce",
+      "ServiceNow",
+      "Power BI"
+    ]
+  },
+  "hiring_outlook": {
+    "label": "Competitive",
+    "reason": "Demand-side signals show 145 relevant postings across 98 distinct employers, suggesting pay and ad quality matter."
+  },
+  "run_notes": {
+    "questions_asked": [],
+    "answers_given": [],
+    "postings_analysed": 145,
+    "assumptions": [
+      "Currency assumed to be INR based on location",
+      "Work mode was not specified and was ignored in the search.",
+      "Seniority was not specified and was ignored in the search.",
+      "Search plan reviewed and approved by user.",
+      "Salary statistics use only disclosed salaries (6 of 145 relevant postings); Adzuna-predicted salaries are excluded.",
+      "Adzuna returns shortened job descriptions, so skill counts are lower bounds and the percentages understate true demand.",
+      "The fetch cap (100 postings) was reached, so counts are a lower bound on open jobs, not the full market size.",
+      "1 of 146 title-matched postings were rejected as a different role.",
+      "Hiring outlook is inferred from demand-side posting data only; candidate supply was not measured."
+    ]
+  }
+}

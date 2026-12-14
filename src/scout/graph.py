@@ -12,6 +12,7 @@ from langgraph.types import Send
 from .analysis import derive_metro_parents, is_relevant_posting
 from .nodes import (
     analyse_batch_node,
+    approve_plan_node,
     broaden_node,
     check_clarity_node,
     check_enough_node,
@@ -87,6 +88,7 @@ def build_graph() -> CompiledStateGraph:
     graph.add_node("clarify", clarify_node)
     graph.add_node("refine_request", refine_request_node)
     graph.add_node("plan", plan_node)
+    graph.add_node("approve_plan", approve_plan_node)
     graph.add_node("fetch", fetch_node)
     graph.add_node("check_enough", check_enough_node)
     graph.add_node("broaden", broaden_node)
@@ -100,7 +102,8 @@ def build_graph() -> CompiledStateGraph:
     graph.add_conditional_edges("check_clarity", route_after_clarity)
     graph.add_edge("clarify", "refine_request")
     graph.add_conditional_edges("refine_request", route_after_refine)
-    graph.add_edge("plan", "fetch")
+    graph.add_edge("plan", "approve_plan")
+    graph.add_edge("approve_plan", "fetch")
     graph.add_edge("fetch", "check_enough")
     graph.add_conditional_edges("check_enough", route_after_check)
     graph.add_edge("broaden", "fetch")

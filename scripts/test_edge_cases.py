@@ -5,15 +5,18 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from langchain_core.messages import HumanMessage
-from langgraph.types import Send
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, Send
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from scout.analysis import clean_annual_salary, posting_annual_salary
-from scout.graph import fan_out_batches, route_after_check
+from scout.graph import build_graph, fan_out_batches, route_after_check
 from scout.llm import StructuredOutputError, invoke_structured
-from scout.nodes import broaden_node, check_enough_node, merge_analysis_node
+from scout.nodes import approve_plan_node, broaden_node, check_enough_node, merge_analysis_node
 from scout.schemas import HiringRequest, Posting, SearchPlan
+from scout.state import ScoutState
 
 
 if __name__ == "__main__":
@@ -133,3 +136,66 @@ if __name__ == "__main__":
     assert "Expected HiringRequest output." in malformed_attempts[-1][-1].content
     sleep.assert_not_called()
     print("Malformed output used two correction retries and raised StructuredOutputError.")
+
+    def echo(state: ScoutState) -> dict:
+        return {"search_plan": state["search_plan"]}
+
+    builder = StateGraph(ScoutState)
+    builder.add_node("approve_plan", approve_plan_node)
+    builder.add_node("echo", echo)
+    builder.add_edge(START, "approve_plan")
+    builder.add_edge("approve_plan", "echo")
+    builder.add_edge("echo", END)
+    checkpointer = build_graph().checkpointer
+    assert isinstance(checkpointer, MemorySaver)
+    review_graph = builder.compile(checkpointer=checkpointer)
+    review_state = {"request": request, "search_plan": plan, "assumptions": []}
+
+    def pause_review(thread_id: str) -> dict:
+        config = {"configurable": {"thread_id": thread_id, "review_plan": True}}
+        paused = review_graph.invoke(review_state, config)
+        assert paused["__interrupt__"][0].value == {
+            "type": "plan_approval", "role": request.role, "plan": plan.model_dump(),
+        }
+        return config
+
+    approved = review_graph.invoke(Command(resume={"action": "approve"}), pause_review("approve"))
+    assert approved["search_plan"] == plan
+    assert approved["assumptions"] == ["Search plan reviewed and approved by user."]
+    print("Plan review interrupts and approval preserves the proposed plan.")
+
+    edits = {"title_variants": ["Business Data Analyst"], "max_days_old": 14}
+    edited = review_graph.invoke(Command(resume={"action": "edit", **edits}), pause_review("edit"))
+    assert edited["search_plan"] == plan.model_copy(update=edits)
+    assert edited["assumptions"] == [
+        "Search plan edited by user: title_variants ['Data Analyst'] -> ['Business Data Analyst'], max_days_old 30 -> 14"
+    ]
+    invalid = review_graph.invoke(
+        Command(resume={"action": "edit", "title_variants": [], "max_days_old": 0, "target_postings": 501}),
+        pause_review("invalid"),
+    )
+    assert invalid["search_plan"] == plan
+    assert invalid["assumptions"] == [
+        "Invalid edit to title_variants ignored.",
+        "Invalid edit to max_days_old ignored.",
+        "Invalid edit to target_postings ignored.",
+    ]
+    print("Plan edits update only supplied valid fields and record ignored invalid edits.")
+
+    old_scope = plan.model_copy(update={"broader_location": "Karnataka", "location_widened": True})
+    location_config = {"configurable": {"thread_id": "move", "review_plan": True}}
+    review_graph.invoke({**review_state, "search_plan": old_scope}, location_config)
+    moved = review_graph.invoke(
+        Command(resume={"action": "edit", "location": "Mysore, Karnataka"}), location_config
+    )
+    assert moved["search_plan"] == old_scope.model_copy(update={
+        "location": "Mysore, Karnataka", "location_aliases": ["Mysore"],
+        "broader_location": "", "location_widened": False,
+    })
+    print("Changing the location replaces aliases and clears the previous wider scope.")
+
+    disabled = {"configurable": {"thread_id": "disabled", "review_plan": False}}
+    assert approve_plan_node(review_state, disabled) == {}
+    bypassed = review_graph.invoke(review_state, disabled)
+    assert "__interrupt__" not in bypassed and bypassed["search_plan"] == plan
+    print("Plan review is bypassed when the flag is off.")

@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
@@ -114,7 +115,7 @@ def check_clarity_node(state: ScoutState) -> dict:
 
 def clarify_node(state: ScoutState) -> dict:
     """Pause before any side effects because this node restarts on resume."""
-    answers = interrupt({"questions": state["clarifying_questions"]})
+    answers = interrupt({"type": "clarify", "questions": state["clarifying_questions"]})
     return {"clarifying_answers": answers}
 
 
@@ -222,6 +223,57 @@ def plan_node(state: ScoutState) -> dict:
     return {"search_plan": plan, "request": request, "assumptions": assumptions}
 
 
+def approve_plan_node(state: ScoutState, config: RunnableConfig) -> dict:
+    """Pause before validation or edits because this node restarts on resume."""
+    if not config.get("configurable", {}).get("review_plan"):
+        return {}
+    decision = interrupt({
+        "type": "plan_approval",
+        "plan": state["search_plan"].model_dump(),
+        "role": state["request"].role,
+    })
+
+    plan = state["search_plan"]
+    assert plan is not None
+    if decision["action"] == "approve":
+        return {"search_plan": plan, "assumptions": ["Search plan reviewed and approved by user."]}
+    if decision["action"] != "edit":
+        raise ValueError("Plan review requires an approve or edit action.")
+
+    original = plan.model_dump()
+    updates = {}
+    assumptions = []
+    for field in ("title_variants", "location", "max_days_old", "target_postings"):
+        value = decision.get(field)
+        if value is None:
+            continue
+        try:
+            candidate = SearchPlan.model_validate({**original, field: value}, strict=True)
+        except ValidationError:
+            assumptions.append(f"Invalid edit to {field} ignored.")
+            continue
+        if (
+            (field == "title_variants" and (not candidate.title_variants or any(
+                not title.strip() for title in candidate.title_variants
+            )))
+            or (field == "max_days_old" and not 1 <= candidate.max_days_old <= 365)
+            or (field == "target_postings" and not 10 <= candidate.target_postings <= 500)
+        ):
+            assumptions.append(f"Invalid edit to {field} ignored.")
+        elif value != original[field]:
+            updates[field] = value
+    if updates:
+        changes = ", ".join(f"{field} {original[field]!r} -> {value!r}" for field, value in updates.items())
+        assumptions.append(f"Search plan edited by user: {changes}")
+    if "location" in updates:
+        primary = updates["location"].split(",", 1)[0].strip()
+        updates.update(location_aliases=[primary] if primary else [], broader_location="", location_widened=False)
+    return {
+        "search_plan": SearchPlan.model_validate({**original, **updates}, strict=True),
+        "assumptions": assumptions,
+    }
+
+
 def fetch_node(state: ScoutState) -> dict:
     """Collect tool results directly so posting evidence survives model turns."""
     plan = state["search_plan"]
@@ -259,7 +311,7 @@ def fetch_node(state: ScoutState) -> dict:
                 if call["name"] != search_jobs.name:
                     result = {"error": f"Unknown search tool: {call['name']}", "results": []}
                 else:
-                    arguments = call["args"]
+                    arguments = {**call["args"], "max_days_old": plan.max_days_old}
                     if not plan.location:
                         arguments = {**arguments, "where": "", "country": plan.country_code}
                     elif plan.location_widened:
@@ -301,12 +353,13 @@ def broaden_node(state: ScoutState) -> dict:
     retry_count = state["retry_count"] + 1
     assumptions = []
 
-    if retry_count == 1:
-        updates = {"max_days_old": 60}
-        note = "Expanded the posting window from 30 to 60 days."
-    else:
-        updates = {"max_days_old": 90}
-        note = "Expanded the posting window from 60 to 90 days."
+    window = max(plan.max_days_old, 60 if retry_count == 1 else 90)
+    updates = {"max_days_old": window}
+    note = (
+        f"Expanded the posting window from {plan.max_days_old} to {window} days."
+        if window > plan.max_days_old else f"Kept the {window}-day posting window."
+    )
+    if retry_count >= 2:
         plain_role = re.sub(
             r"^(?:(?:entry[- ]level|mid[- ]level|junior|jr\.?|senior|sr\.?|"
             r"lead|principal|staff|associate)\s+)+",
@@ -507,7 +560,7 @@ def merge_analysis_node(state: ScoutState) -> dict:
                 examples = ", ".join(place for place, _ in places.most_common(3))
                 assumptions.append(
                     f"{places.total()} postings tagged to other places in {parent} "
-                    f"(e.g. {examples}) were included as part of the {request.location} area."
+                    f"(e.g. {examples}) were included as part of the {plan.location} area."
                 )
         if len(state["postings"]) >= plan.target_postings:
             assumptions.append(
