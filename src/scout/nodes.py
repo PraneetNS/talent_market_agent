@@ -410,10 +410,11 @@ def check_enough_node(state: ScoutState) -> dict:
     )
     enough = relevant_count >= MIN_RELEVANT_POSTINGS
     if not enough and state["retry_count"] >= 2:
+        noun = "posting" if relevant_count == 1 else "postings"
         return {
             "enough_postings": False,
             "assumptions": [
-                f"Continued with {relevant_count} postings after 2 broadening retries; "
+                f"Continued with {relevant_count} {noun} after 2 broadening retries; "
                 "findings may be thin."
             ],
         }
@@ -490,9 +491,10 @@ def analyse_batch_node(payload: dict) -> dict:
             if extraction.posting_id in posting_ids:
                 extractions.setdefault(extraction.posting_id, extraction)
     except StructuredOutputError:
+        noun = "posting" if len(postings) == 1 else "postings"
         errors.append(
             f"Batch {payload['batch_index']} skill extraction failed after retries; "
-            f"skills omitted for {len(postings)} postings"
+            f"skills omitted for {len(postings)} {noun}"
         )
 
     relevant_ids = []
@@ -544,12 +546,14 @@ def merge_analysis_node(state: ScoutState) -> dict:
         if (salary := posting_annual_salary(posting)) is not None
     ]
     disclosed = len(observations)
+    relevant_noun = "posting" if len(relevant) == 1 else "postings"
     assumptions = [
         f"Salary statistics use only disclosed salaries ({disclosed} of {len(relevant)} "
-        "relevant postings); Adzuna-predicted salaries are excluded.",
+        f"relevant {relevant_noun}); Adzuna-predicted salaries are excluded.",
         "Adzuna returns shortened job descriptions, so skill counts are lower bounds "
         "and the percentages understate true demand.",
     ]
+    metro_inclusions = []
     if plan is not None:
         metro_parents = derive_metro_parents(state["postings"], plan.location_aliases)
         outside = sum(
@@ -558,8 +562,10 @@ def merge_analysis_node(state: ScoutState) -> dict:
             for posting in state["postings"]
         )
         if outside:
+            subject = "posting was" if outside == 1 else "postings were"
+            verb = "was" if outside == 1 else "were"
             assumptions.append(
-                f"{outside} title-matched postings were outside {plan.location} and were excluded."
+                f"{outside} title-matched {subject} outside {plan.location} and {verb} excluded."
             )
         for parent in sorted(metro_parents, key=str.casefold):
             places = Counter(
@@ -569,10 +575,14 @@ def merge_analysis_node(state: ScoutState) -> dict:
                 and location_matches(posting, plan.location_aliases, {parent})
             )
             if places:
+                metro_inclusions.append(parent)
+                count = places.total()
+                noun = "posting" if count == 1 else "postings"
+                verb = "was" if count == 1 else "were"
                 examples = ", ".join(place for place, _ in places.most_common(3))
                 assumptions.append(
-                    f"{places.total()} postings tagged to other places in {parent} "
-                    f"(e.g. {examples}) were included as part of the {plan.location} area."
+                    f"{count} {noun} tagged to other places in {parent} "
+                    f"(e.g. {examples}) {verb} included as part of the {plan.location} area."
                 )
         if len(state["postings"]) >= plan.target_postings:
             assumptions.append(
@@ -582,7 +592,9 @@ def merge_analysis_node(state: ScoutState) -> dict:
     title_matched = sum(batch.postings_count for batch in batches)
     rejected = sum(batch.postings_count - len(batch.relevant_ids) for batch in batches)
     if rejected:
-        assumptions.append(f"{rejected} of {title_matched} title-matched postings were rejected as a different role.")
+        noun = "posting" if title_matched == 1 else "postings"
+        verb = "was" if rejected == 1 else "were"
+        assumptions.append(f"{rejected} of {title_matched} title-matched {noun} {verb} rejected as a different role.")
     if any(error.startswith("Batch ") for error in state.get("errors", [])):
         assumptions.append("Batches with extraction errors retain title matches without Gemini confirmation.")
     currencies = {currency for _, currency in observations}
@@ -645,6 +657,7 @@ def merge_analysis_node(state: ScoutState) -> dict:
         "total_fetched": len(state["postings"]),
         "retry_count": state["retry_count"],
         "batches": len(batches),
+        "metro_inclusions": metro_inclusions,
         "top_skills": _rank_names((item for batch in batches for item in batch.skill_counts.items()), 15),
         "top_employers": dict(list(employers.items())[:10]),
         "distinct_employers": len(employers),

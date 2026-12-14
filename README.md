@@ -87,6 +87,8 @@ Fill in `.env` with `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` from the [Adzuna develo
 
 ```
 python scripts/run_cli.py "Data Analyst, Bangalore"
+python scripts/run_cli.py "Data Analyst, Bangalore, report salaries in USD" --user-id demo
+python scripts/run_cli.py x --user-id demo --forget-preferences
 python scripts/run_cli.py "Data Analyst, Bangalore" --review-plan
 python scripts/run_cli.py "Engineer, Texas" --save-dir samples/my_run
 python scripts/test_analysis.py
@@ -100,6 +102,10 @@ At a plan approval pause, press Enter to approve or type `e` to edit the title v
 
 The Markdown brief prints to the terminal. With `--save-dir`, the CLI creates the selected folder and writes `brief.md`, `brief.json`, and `qa.json` there. The two offline test scripts exercise deterministic behavior without API credentials. `test_ui.py` drives the web app against the live APIs.
 
+`--user-id` defaults to `default`. Each ID keeps the last location and explicitly requested reporting currency. A missing location uses the saved one. Reporting currency uses the current request first, then the saved currency, then the search country's currency. `--forget-preferences` clears both preferences for that ID and exits without starting a search.
+
+Preferences are stored in SQLite at `SCOUT_MEMORY_DB`, which defaults to `scout_memory.db` in the working directory. If the SQLite adapter is unavailable, the app uses an in-memory store that resets when the process exits.
+
 ## Web UI
 
 ```
@@ -108,7 +114,7 @@ streamlit run app.py
 
 The page takes a hiring request, shows each graph node as it completes in a "Run trace" block, and handles both pauses: a form with one input per clarifying question, and an editable plan form with "Approve plan" and "Apply edits and continue". The finished brief is rendered on the page with `brief.json` and `brief.md` downloads, and recoverable errors appear under "Data issues". Each browser session has its own thread ID, while all sessions share one compiled graph, checkpointer, and store.
 
-The sidebar holds a user ID for saved preferences (default `demo`), a checkbox that turns on the plan review pause, and a button that clears the saved preferences. The app remembers the last location a user searched and uses it when a later request leaves the location blank, recording that as an assumption.
+The sidebar holds a user ID for saved preferences (default `demo`), a checkbox that turns on the plan review pause, and a button that clears saved location and reporting currency. The CLI and web UI use the same preference rules.
 
 Because a public link spends your API keys, the app has two guards. `MAX_RUNS_PER_SESSION` (default 8) caps runs per browser session and disables the Run button at the cap. If `APP_ACCESS_CODE` is set, nothing is shown until the visitor enters it. If a required key is missing, the page lists the missing variable names only and stops. Real environment variables take priority over `.env`.
 
@@ -134,7 +140,7 @@ APP_ACCESS_CODE = "choose-a-code"
 MAX_RUNS_PER_SESSION = "8"
 ```
 
-The checkpointer and the saved-preference store live in process memory, so they reset whenever the platform restarts the app, and a paused run is lost. `.streamlit/secrets.toml` is in `.gitignore` for local use.
+The checkpointer stays in process memory, so a restart loses a paused run. SQLite preferences survive across processes that share the same database file. A host that replaces its filesystem can lose that file. `.streamlit/secrets.toml` is ignored for local use.
 
 ## Requirement coverage
 
@@ -156,8 +162,8 @@ The checkpointer and the saved-preference store live in process memory, so they 
 
 ## Sample runs
 
-- [Data Analyst, Bangalore](samples/01_clear_data_analyst_bangalore/) went directly to search. Of 130 postings retrieved, 61 matched the title and location, and analysis confirmed 60.
-- [Engineer, Texas](samples/02_ambiguous_engineer_texas/) paused and resumed with Software Engineering and Austin as the answers. Of 139 postings retrieved, 138 matched the title and location, including 66 admitted by the Travis County heuristic, and analysis confirmed 101.
+- [Data Analyst, Bangalore](samples/01_clear_data_analyst_bangalore/) went directly to search. Of 93 postings retrieved, 88 matched the title and location, and analysis confirmed 87.
+- [Engineer, Texas](samples/02_ambiguous_engineer_texas/) paused and resumed with Software Engineering and Austin as the answers. Of 138 postings retrieved, 137 matched the title and location. Analysis confirmed 103, including 66 admitted by the Travis County heuristic.
 - [Data Analyst, Bangalore, plan approved](samples/03_plan_approved_data_analyst_bangalore/) was run with `--review-plan` and approved unchanged: 183 retrieved, 146 title matches, 145 confirmed.
 - [Data Analyst, Bangalore, plan edited](samples/04_plan_edited_data_analyst_bangalore/) dropped the Data Analytics Specialist variant and narrowed the window to 14 days: 180 retrieved, 132 title matches, 132 confirmed. The brief records the edit.
 
@@ -179,9 +185,9 @@ These samples are snapshots of live Adzuna data from 14 December 2026, so counts
 ## Known limitations
 
 - Adzuna returns truncated descriptions. A skill may be absent from the returned text even when it matters to the employer, so skill shares are lower bounds.
-- The hiring outlook uses demand-side posting data. The agent does not measure candidate supply, applicant quality, or time-to-hire directly.
+- Python assigns the outlook using unvalidated demand-side heuristics. With zero relevant postings, Competitive is a neutral default and the outlook is unassessed. Otherwise Hard to fill wins when median posting age is at least 21 days or thin evidence has fewer than 15 relevant postings. Favourable requires fewer than 60 relevant postings, fewer than 30 employers, at least 70% of dated postings from the last 14 days, and a median age of at most 10 days. Remaining cases are Competitive. These rules measure posting signals and do not establish candidate supply or time-to-hire.
 - The title filter can miss unusual titles before Gemini sees them. Location matching depends on Adzuna's area data and the aliases Gemini produced. A nearby suburb can be missed when the data lacks a matching alias or an inferred county. A county can also cover more territory than the city's actual labor market.
 - When the fetch cap is reached, the retrieved counts are a lower bound. The agent does not measure the full market size.
 - `MemorySaver` is in-process only. If the process exits during a pause, the run is lost.
-- When Adzuna supplies no currency, the agent falls back to the search country or the user's explicit currency. It does not verify each employer's intended currency or convert between currencies.
+- Salary data uses Adzuna's currency when available and the search country's currency otherwise. Plausibility checks run in that data currency. When reporting currency differs, the brief labels converted figures with a dated Frankfurter/ECB rate. If lookup fails, it retains the data currency and explains why.
 - The graph allows one clarification pause and one optional plan review. If the role remains unknown, it skips searching. If only the location remains unknown, it searches the United States nationwide and records the assumption.

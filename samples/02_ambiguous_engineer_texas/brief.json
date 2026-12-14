@@ -1,41 +1,43 @@
 {
-  "summary": "In Austin, Texas, 101 relevant postings were found within the 30-day search window, with 50% from the last 7 days and 77% from the last 14 days. Median disclosed annual pay was USD 169,050, and pay was disclosed in 15% of relevant postings. Leading skills mentioned in posting text include C++, Java, Python, and Linux.",
+  "summary": "103 relevant postings were found within a 30-day window, with the search results covering the wider region of Austin and Travis County. Recent activity is strong, as 78% of dated postings appeared within the last 14 days. Pay disclosure is limited to 15% of relevant postings, and AI is the leading skill mentioned in the posting text.",
   "insights": [
     {
-      "statement": "There were 101 relevant postings found out of 139 fetched within the 30-day search window.",
+      "statement": "There were 103 relevant postings found out of 138 fetched.",
       "confidence": "High",
-      "postings_behind": 101
+      "postings_behind": 103
     },
     {
-      "statement": "Of dated relevant postings, 50% were from the last 7 days and 77% from the last 14 days, with a median age of 7.0 days.",
+      "statement": "The market shows active recruiting with a median posting age of 7.1 days.",
       "confidence": "High",
-      "postings_behind": 101
+      "postings_behind": 103
     },
     {
-      "statement": "There were 50 distinct employers, and the top five accounted for 46% of relevant postings.",
+      "statement": "Across 51 distinct employers, the top five entities accounted for 46% of all relevant postings.",
       "confidence": "High",
-      "postings_behind": 101
+      "postings_behind": 103
     },
     {
-      "statement": "15% of relevant postings disclosed pay.",
-      "confidence": "High",
-      "postings_behind": 101
-    },
-    {
-      "statement": "Median disclosed annual pay was USD 169,050, with the middle 50% ranging from USD 151,500 to 192,875 across 15 salaries.",
+      "statement": "For the 15 postings with disclosed pay, the median annual salary was USD 169,050.",
       "confidence": "Medium",
       "postings_behind": 15
     },
     {
-      "statement": "C++ is mentioned in the text of 6 of 101 relevant postings (6%).",
+      "statement": "AI is mentioned in the text of 30 of 103 relevant postings (29%).",
+      "confidence": "Medium",
+      "postings_behind": 30
+    },
+    {
+      "statement": "Elasticsearch is mentioned in the text of 12 of 103 relevant postings (12%).",
       "confidence": "Low",
-      "postings_behind": 6
+      "postings_behind": 12
     }
   ],
   "recommendations": {
     "suggested_title": "Software Engineer",
     "salary_band": "USD 151,500 - 192,875 per year (Medium confidence: middle 50% of 15 disclosed salaries)",
     "top_skills": [
+      "AI",
+      "Elasticsearch",
       "C++",
       "Java",
       "Python",
@@ -44,29 +46,29 @@
   },
   "hiring_outlook": {
     "label": "Competitive",
-    "reason": "Demand-side signals show 101 relevant postings across 50 distinct employers, suggesting pay and ad quality matter."
+    "reason": "The market outlook is competitive because \"neither the hard-to-fill nor the favourable demand rule was met\" based on \"103 relevant postings across 51 distinct employers\"."
   },
   "run_notes": {
     "questions_asked": [
-      "What type of engineer are you looking for (e.g., software, civil, mechanical)?",
-      "Which city or region in Texas would you like to search in?"
+      "Could you please specify which type of engineering role you are interested in, such as software, civil, or mechanical?",
+      "Could you please specify a city or region in Texas for your job search?"
     ],
     "answers_given": [
       "Software Engineering",
       "Austin"
     ],
-    "postings_analysed": 101,
+    "postings_analysed": 103,
     "assumptions": [
-      "User specified engineering discipline as Software Engineering; assumed Software Engineer.",
-      "User specified Austin; retained Texas state context as Austin, Texas.",
+      "User specified Software Engineering; assumed role is Software Engineer.",
+      "User specified Austin for location; updated from Texas to Austin, Texas.",
       "Currency assumed to be USD based on location",
       "Work mode was not specified and was ignored in the search.",
       "Seniority was not specified and was ignored in the search.",
-      "Salary statistics use only disclosed salaries (15 of 101 relevant postings); Adzuna-predicted salaries are excluded.",
+      "Salary statistics use only disclosed salaries (15 of 103 relevant postings); Adzuna-predicted salaries are excluded.",
       "Adzuna returns shortened job descriptions, so skill counts are lower bounds and the percentages understate true demand.",
       "66 postings tagged to other places in Travis County (e.g. Bee Cave, Tarrytown, Balcones) were included as part of the Austin, Texas area.",
       "The fetch cap (100 postings) was reached, so counts are a lower bound on open jobs, not the full market size.",
-      "37 of 138 title-matched postings were rejected as a different role.",
+      "34 of 137 title-matched postings were rejected as a different role.",
       "Hiring outlook is inferred from demand-side posting data only; candidate supply was not measured."
     ]
   }

@@ -314,7 +314,10 @@ def build_facts(merged: dict, request: HiringRequest, plan: SearchPlan) -> list[
         f"within the {plan.max_days_old}-day search window.",
         relevant,
     )
-    add("scope", scope_text(request, plan), relevant)
+    if plan.location_widened:
+        add("scope", scope_text(request, plan), relevant)
+    elif parents := merged.get("metro_inclusions"):
+        add("scope", f"The search covers {plan.location} and includes postings elsewhere in {', '.join(parents)}.", relevant)
     if merged["retry_count"] >= 2 and relevant < MIN_RELEVANT_POSTINGS:
         add(
             "thin_evidence",

@@ -1,7 +1,7 @@
 {
   "questions": [
-    "What type of engineer are you looking for (e.g., software, civil, mechanical)?",
-    "Which city or region in Texas would you like to search in?"
+    "Could you please specify which type of engineering role you are interested in, such as software, civil, or mechanical?",
+    "Could you please specify a city or region in Texas for your job search?"
   ],
   "answers": [
     "Software Engineering",
