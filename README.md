@@ -91,13 +91,68 @@ python scripts/run_cli.py "Data Analyst, Bangalore" --review-plan
 python scripts/run_cli.py "Engineer, Texas" --save-dir samples/my_run
 python scripts/test_analysis.py
 python scripts/test_edge_cases.py
+python scripts/test_ui.py
 ```
 
 At a clarification pause, type one answer per question. Blank or vague answers are recorded and the run proceeds with stated assumptions where it can. A request without an identifiable role finishes without a search.
 
 At a plan approval pause, press Enter to approve or type `e` to edit the title variants, location, date window, or posting target. Enter title variants separated by commas. Leave an edit blank to keep the proposed value. The brief records approval, applied edits, and invalid edits that were ignored. The CLI resumes either pause in the same process using its thread ID.
 
-The Markdown brief prints to the terminal. With `--save-dir`, the CLI creates the selected folder and writes `brief.md`, `brief.json`, and `qa.json` there. The two test scripts exercise deterministic behavior without API credentials.
+The Markdown brief prints to the terminal. With `--save-dir`, the CLI creates the selected folder and writes `brief.md`, `brief.json`, and `qa.json` there. The two offline test scripts exercise deterministic behavior without API credentials. `test_ui.py` drives the web app against the live APIs.
+
+## Web UI
+
+```
+streamlit run app.py
+```
+
+The page takes a hiring request, shows each graph node as it completes in a "Run trace" block, and handles both pauses: a form with one input per clarifying question, and an editable plan form with "Approve plan" and "Apply edits and continue". The finished brief is rendered on the page with `brief.json` and `brief.md` downloads, and recoverable errors appear under "Data issues". Each browser session has its own thread ID, while all sessions share one compiled graph, checkpointer, and store.
+
+The sidebar holds a user ID for saved preferences (default `demo`), a checkbox that turns on the plan review pause, and a button that clears the saved preferences. The app remembers the last location a user searched and uses it when a later request leaves the location blank, recording that as an assumption.
+
+Because a public link spends your API keys, the app has two guards. `MAX_RUNS_PER_SESSION` (default 8) caps runs per browser session and disables the Run button at the cap. If `APP_ACCESS_CODE` is set, nothing is shown until the visitor enters it. If a required key is missing, the page lists the missing variable names only and stops. Real environment variables take priority over `.env`.
+
+`LLM_FALLBACK_MODEL` is optional. If the primary model stays rate limited after three waits, the call switches once to that model.
+
+## Deployment
+
+These steps use Streamlit Community Cloud.
+
+1. Push the repository to a public GitHub repository.
+2. Create the app with `app.py` as the main file.
+3. In advanced settings, set the Python version to 3.11 or later.
+4. Paste secrets as TOML. Use placeholders here and your own values there:
+
+```toml
+GEMINI_API_KEY = "your-gemini-key"
+ADZUNA_APP_ID = "your-adzuna-id"
+ADZUNA_APP_KEY = "your-adzuna-key"
+LLM_MODEL = "gemini-3.5-flash-lite"
+LLM_FALLBACK_MODEL = "your-fallback-model"
+# Optional:
+APP_ACCESS_CODE = "choose-a-code"
+MAX_RUNS_PER_SESSION = "8"
+```
+
+The checkpointer and the saved-preference store live in process memory, so they reset whenever the platform restarts the app, and a paused run is lost. `.streamlit/secrets.toml` is in `.gitignore` for local use.
+
+## Requirement coverage
+
+| Capability | Where it is implemented |
+| --- | --- |
+| Typed shared state | `ScoutState` in `src/scout/state.py` |
+| Pause and resume with `interrupt` and `Command` | `clarify_node` and `approve_plan_node` in `src/scout/nodes.py`; resume loops in `scripts/run_cli.py` and `app.py` |
+| Checkpointer | `build_graph` in `src/scout/graph.py` (`MemorySaver`) |
+| Routing decisions | `route_after_clarity`, `route_after_refine`, and `route_after_check` in `src/scout/graph.py` |
+| Tool calling | `search_jobs` in `src/scout/tools.py`, called by `fetch_node` |
+| Structured output | `invoke_structured` in `src/scout/llm.py` and the models in `src/scout/schemas.py` |
+| JSON and Markdown brief | `MarketBrief` in `src/scout/schemas.py`, `brief_to_markdown` in `src/scout/render.py` |
+| Sample runs | `samples/` |
+| Web UI | `main` in `app.py` |
+| Second pause for plan approval | `approve_plan_node` in `src/scout/nodes.py` |
+| Parallel batches with `Send` | `fan_out_batches` in `src/scout/graph.py`, `analyse_batch_node` in `src/scout/nodes.py` |
+| Retry and fallback model | `invoke_structured` in `src/scout/llm.py` |
+| Long-term memory | `src/scout/memory.py`, used by `intake_node` and `plan_node` |
 
 ## Sample runs
 
