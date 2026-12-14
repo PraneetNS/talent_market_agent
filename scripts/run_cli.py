@@ -42,7 +42,7 @@ def main() -> None:
         "errors": [],
     }
     graph = build_graph()
-    config = {"configurable": {"thread_id": args.thread_id}}
+    config = {"configurable": {"thread_id": args.thread_id}, "max_concurrency": 3}
     result = graph.invoke(initial_state, config=config)
     while result.get("__interrupt__"):
         questions = result["__interrupt__"][0].value["questions"]

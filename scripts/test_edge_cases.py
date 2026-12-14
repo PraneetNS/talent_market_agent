@@ -2,13 +2,16 @@
 
 import sys
 from pathlib import Path
+from unittest.mock import Mock, patch
 
+from langchain_core.messages import HumanMessage
 from langgraph.types import Send
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from scout.analysis import clean_annual_salary, posting_annual_salary
 from scout.graph import fan_out_batches, route_after_check
+from scout.llm import StructuredOutputError, invoke_structured
 from scout.nodes import broaden_node, check_enough_node, merge_analysis_node
 from scout.schemas import HiringRequest, Posting, SearchPlan
 
@@ -92,3 +95,41 @@ if __name__ == "__main__":
     assert "40 title-matched postings were outside Belagavi and were excluded." in merged["assumptions"]
     assert any(note.startswith("The fetch cap (40 postings)") for note in merged["assumptions"])
     print("Location exclusions and fetch-cap disclosures are based on the retrieved postings.")
+
+    messages = [HumanMessage("Return the hiring request.")]
+    rate_limited = Mock()
+    rate_attempts = []
+
+    def answer_after_backoff(conversation):
+        rate_attempts.append(list(conversation))
+        if len(rate_attempts) <= 2:
+            raise Exception("429 RESOURCE_EXHAUSTED")
+        return request
+
+    rate_limited.with_structured_output.return_value.invoke.side_effect = answer_after_backoff
+    with patch("scout.llm.get_llm", return_value=rate_limited), patch("scout.llm._sleep") as sleep:
+        assert invoke_structured(HiringRequest, messages, retries=0) == request
+    assert rate_attempts == [messages, messages, messages]
+    delays = [call.args[0] for call in sleep.call_args_list]
+    assert len(delays) == 2 and 4 <= delays[0] <= 4.5 and 8 <= delays[1] <= 8.5
+    print("Rate limits waited twice and retried the unchanged request without correction retries.")
+
+    malformed = Mock()
+    malformed_attempts = []
+
+    def malformed_answer(conversation):
+        malformed_attempts.append(list(conversation))
+        return object()
+
+    malformed.with_structured_output.return_value.invoke.side_effect = malformed_answer
+    with patch("scout.llm.get_llm", return_value=malformed), patch("scout.llm._sleep") as sleep:
+        try:
+            invoke_structured(HiringRequest, messages)
+        except StructuredOutputError:
+            pass
+        else:
+            raise AssertionError("Expected malformed output to exhaust correction retries.")
+    assert [len(conversation) for conversation in malformed_attempts] == [1, 2, 3]
+    assert "Expected HiringRequest output." in malformed_attempts[-1][-1].content
+    sleep.assert_not_called()
+    print("Malformed output used two correction retries and raised StructuredOutputError.")

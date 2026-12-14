@@ -2,44 +2,42 @@
 
 ## Summary
 
-The search covers Austin, Texas, with 21 relevant postings found out of 131 fetched within the 60-day search window. Of dated relevant postings, 38% were from the last 7 days and 48% from the last 14 days, while median disclosed annual pay was USD 169,050 with 48% of relevant postings disclosing pay. Leading skills mentioned in posting text include .NET and AWS.
+Found 59 relevant postings out of 71 fetched within the 30-day search window, and of dated relevant postings, 58% were from the last 7 days and 80% from the last 14 days. Median disclosed annual pay was USD 156,500. C++ is mentioned in the text of 7 of 59 relevant postings (12%).
 
 ## Insights
 
-- [Medium | 21 postings] There were 21 relevant postings found out of 131 fetched within the 60-day search window.
-- [Medium | 21 postings] The search covers Austin, Texas.
-- [Medium | 21 postings] Of dated relevant postings, 38% were from the last 7 days and 48% from the last 14 days, with a median age of 15.9 days.
-- [Medium | 21 postings] There were 14 distinct employers, and many employers only include the top five accounting for 52% of relevant postings.
-- [Low | 10 postings] Median disclosed annual pay was USD 169,050 with the middle 50% ranging from USD 139,500 to 197,000.
-- [Medium | 21 postings] 48% of relevant postings disclosed pay.
-- [Low | 2 postings] .NET is mentioned in the text of 2 of 21 relevant postings (10%).
+- [High | 59 postings] Found 59 relevant postings out of 71 fetched within the 30-day search window.
+- [High | 59 postings] Of dated relevant postings, 58% were from the last 7 days and 80% from the last 14 days.
+- [High | 59 postings] There were 37 distinct employers, and the top five accounted for 39% of relevant postings.
+- [High | 59 postings] 14% of relevant postings disclosed pay (8 of 59).
+- [Low | 8 postings] Median disclosed annual pay was USD 156,500, and the middle 50% was USD 135,000 to 191,000 across 8 salaries.
+- [Low | 7 postings] C++ is mentioned in the text of 7 of 59 relevant postings (12%).
+- [Low | 6 postings] Linux is mentioned in the text of 6 of 59 relevant postings (10%).
 
 ## Recommendations
 
 - **Suggested title** — Software Engineer
-- **Salary band** — USD 139,500 - 197,000 per year (Low confidence: middle 50% of 10 disclosed salaries)
-- **Top skills** — .NET, AWS, TypeScript, C++
+- **Salary band** — USD 135,000 - 191,000 per year (Low confidence: middle 50% of 8 disclosed salaries)
+- **Top skills** — C++, Linux, Elasticsearch, Python, Lucene, TypeScript
 
 ## Hiring outlook
 
-**Competitive** — Demand-side signals show 21 relevant postings across 14 distinct employers, suggesting pay and ad quality matter.
+**Competitive** — Demand-side signals show 59 relevant postings across 37 distinct employers, suggesting pay and ad quality matter.
 
 ## Run notes
 
-- Postings analysed — 21
-- **Question** — What type of engineering role are you looking for (e.g., software, civil, mechanical)? **Answer** — Software Engineering
+- Postings analysed — 59
+- **Question** — What type of engineer are you looking for, such as software, civil, or mechanical? **Answer** — Software Engineering
 - **Question** — Which city or region in Texas would you like to search in? **Answer** — Austin
 
 Assumptions
 
-- User specified engineering discipline Software Engineering; assumed Software Engineer
+- User provided discipline Software Engineering; expressed as job title Software Engineer.
+- User specified Austin within Texas; retained state in location.
 - Currency assumed to be USD based on location
 - Work mode was not specified and was ignored in the search.
 - Seniority was not specified and was ignored in the search.
-- Expanded the posting window from 30 to 60 days.
-- Salary statistics use only disclosed salaries (10 of 21 relevant postings); Adzuna-predicted salaries are excluded.
+- Salary statistics use only disclosed salaries (8 of 59 relevant postings); Adzuna-predicted salaries are excluded.
 - Adzuna returns shortened job descriptions, so skill counts are lower bounds and the percentages understate true demand.
-- 76 title-matched postings were outside Austin, Texas and were excluded.
-- The fetch cap (100 postings) was reached, so counts are a lower bound on open jobs, not the full market size.
-- 9 of 30 title-matched postings were rejected as a different role.
+- 42 postings tagged to other places in Travis County (e.g. Bee Cave, Tarrytown, Dessau) were included as part of the Austin, Texas area.
 - Hiring outlook is inferred from demand-side posting data only; candidate supply was not measured.

@@ -9,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Send
 
-from .analysis import is_relevant_posting
+from .analysis import derive_metro_parents, is_relevant_posting
 from .nodes import (
     analyse_batch_node,
     broaden_node,
@@ -57,9 +57,10 @@ def fan_out_batches(state: ScoutState) -> list[Send] | Literal["merge_analysis"]
     """Send postings that match the title and location to extraction."""
     plan = state["search_plan"]
     assert plan is not None
+    metro_parents = derive_metro_parents(state["postings"], plan.location_aliases)
     postings = [
         posting for posting in state["postings"]
-        if is_relevant_posting(posting, plan)
+        if is_relevant_posting(posting, plan, metro_parents)
     ]
     if not postings:
         return "merge_analysis"

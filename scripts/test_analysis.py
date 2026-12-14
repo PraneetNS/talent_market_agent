@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from scout.analysis import is_relevant_title, location_matches, normalize_company
+from scout.analysis import derive_metro_parents, is_relevant_title, location_matches, normalize_company
 from scout.schemas import Posting
 
 
@@ -37,3 +37,25 @@ if __name__ == "__main__":
     embedded_name = display_only.model_copy(update={"location": "Bangalorean Road, Pune"})
     assert not location_matches(embedded_name, ["Bangalore"])
     print("Location hierarchy, aliases, whole words, and blank scope checks passed.")
+
+    austin = posting.model_copy(update={
+        "location": "Austin, Texas", "location_area": ["US", "Texas", "Travis County", "Austin"],
+    })
+    bee_cave = posting.model_copy(update={
+        "location": "Bee Cave, Travis County", "location_area": ["US", "Texas", "Travis County", "Bee Cave"],
+    })
+    houston = posting.model_copy(update={
+        "location": "Houston, Texas", "location_area": ["US", "Texas", "Harris County", "Houston"],
+    })
+    assert location_matches(austin, ["Austin"])
+    parents = derive_metro_parents([austin], ["Austin"])
+    assert parents == {"Travis County"}
+    assert location_matches(bee_cave, ["Austin"], parents)
+    assert not location_matches(bee_cave, ["Austin"])
+    assert not location_matches(houston, ["Austin"], parents)
+    assert derive_metro_parents([bee_cave.model_copy(update={"location": "Austin area"})], ["Austin"]) == set()
+    assert derive_metro_parents([austin], ["Texas"]) == set()
+    assert derive_metro_parents([posting], ["Bangalore", "Bengaluru"]) == set()
+    mysore = posting.model_copy(update={"location": "Mysore, Karnataka", "location_area": ["India", "Karnataka", "Mysore"]})
+    assert not location_matches(mysore, ["Bangalore", "Bengaluru"])
+    print("County matching applies only to a parent inferred from a strict area match.")

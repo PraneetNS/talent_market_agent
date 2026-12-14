@@ -1,77 +1,77 @@
 {
-  "summary": "The search covers Austin, Texas, with 21 relevant postings found out of 131 fetched within the 60-day search window. Of dated relevant postings, 38% were from the last 7 days and 48% from the last 14 days, while median disclosed annual pay was USD 169,050 with 48% of relevant postings disclosing pay. Leading skills mentioned in posting text include .NET and AWS.",
+  "summary": "Found 59 relevant postings out of 71 fetched within the 30-day search window, and of dated relevant postings, 58% were from the last 7 days and 80% from the last 14 days. Median disclosed annual pay was USD 156,500. C++ is mentioned in the text of 7 of 59 relevant postings (12%).",
   "insights": [
     {
-      "statement": "There were 21 relevant postings found out of 131 fetched within the 60-day search window.",
-      "confidence": "Medium",
-      "postings_behind": 21
+      "statement": "Found 59 relevant postings out of 71 fetched within the 30-day search window.",
+      "confidence": "High",
+      "postings_behind": 59
     },
     {
-      "statement": "The search covers Austin, Texas.",
-      "confidence": "Medium",
-      "postings_behind": 21
+      "statement": "Of dated relevant postings, 58% were from the last 7 days and 80% from the last 14 days.",
+      "confidence": "High",
+      "postings_behind": 59
     },
     {
-      "statement": "Of dated relevant postings, 38% were from the last 7 days and 48% from the last 14 days, with a median age of 15.9 days.",
-      "confidence": "Medium",
-      "postings_behind": 21
+      "statement": "There were 37 distinct employers, and the top five accounted for 39% of relevant postings.",
+      "confidence": "High",
+      "postings_behind": 59
     },
     {
-      "statement": "There were 14 distinct employers, and many employers only include the top five accounting for 52% of relevant postings.",
-      "confidence": "Medium",
-      "postings_behind": 21
+      "statement": "14% of relevant postings disclosed pay (8 of 59).",
+      "confidence": "High",
+      "postings_behind": 59
     },
     {
-      "statement": "Median disclosed annual pay was USD 169,050 with the middle 50% ranging from USD 139,500 to 197,000.",
+      "statement": "Median disclosed annual pay was USD 156,500, and the middle 50% was USD 135,000 to 191,000 across 8 salaries.",
       "confidence": "Low",
-      "postings_behind": 10
+      "postings_behind": 8
     },
     {
-      "statement": "48% of relevant postings disclosed pay.",
-      "confidence": "Medium",
-      "postings_behind": 21
-    },
-    {
-      "statement": ".NET is mentioned in the text of 2 of 21 relevant postings (10%).",
+      "statement": "C++ is mentioned in the text of 7 of 59 relevant postings (12%).",
       "confidence": "Low",
-      "postings_behind": 2
+      "postings_behind": 7
+    },
+    {
+      "statement": "Linux is mentioned in the text of 6 of 59 relevant postings (10%).",
+      "confidence": "Low",
+      "postings_behind": 6
     }
   ],
   "recommendations": {
     "suggested_title": "Software Engineer",
-    "salary_band": "USD 139,500 - 197,000 per year (Low confidence: middle 50% of 10 disclosed salaries)",
+    "salary_band": "USD 135,000 - 191,000 per year (Low confidence: middle 50% of 8 disclosed salaries)",
     "top_skills": [
-      ".NET",
-      "AWS",
-      "TypeScript",
-      "C++"
+      "C++",
+      "Linux",
+      "Elasticsearch",
+      "Python",
+      "Lucene",
+      "TypeScript"
     ]
   },
   "hiring_outlook": {
     "label": "Competitive",
-    "reason": "Demand-side signals show 21 relevant postings across 14 distinct employers, suggesting pay and ad quality matter."
+    "reason": "Demand-side signals show 59 relevant postings across 37 distinct employers, suggesting pay and ad quality matter."
   },
   "run_notes": {
     "questions_asked": [
-      "What type of engineering role are you looking for (e.g., software, civil, mechanical)?",
+      "What type of engineer are you looking for, such as software, civil, or mechanical?",
       "Which city or region in Texas would you like to search in?"
     ],
     "answers_given": [
       "Software Engineering",
       "Austin"
     ],
-    "postings_analysed": 21,
+    "postings_analysed": 59,
     "assumptions": [
-      "User specified engineering discipline Software Engineering; assumed Software Engineer",
+      "User provided discipline Software Engineering; expressed as job title Software Engineer.",
+      "User specified Austin within Texas; retained state in location.",
       "Currency assumed to be USD based on location",
       "Work mode was not specified and was ignored in the search.",
       "Seniority was not specified and was ignored in the search.",
-      "Expanded the posting window from 30 to 60 days.",
-      "Salary statistics use only disclosed salaries (10 of 21 relevant postings); Adzuna-predicted salaries are excluded.",
+      "Salary statistics use only disclosed salaries (8 of 59 relevant postings); Adzuna-predicted salaries are excluded.",
       "Adzuna returns shortened job descriptions, so skill counts are lower bounds and the percentages understate true demand.",
-      "76 title-matched postings were outside Austin, Texas and were excluded.",
-      "The fetch cap (100 postings) was reached, so counts are a lower bound on open jobs, not the full market size.",
-      "9 of 30 title-matched postings were rejected as a different role.",
+      "42 postings tagged to other places in Travis County (e.g. Bee Cave, Tarrytown, Dessau) were included as part of the Austin, Texas area.",
       "Hiring outlook is inferred from demand-side posting data only; candidate supply was not measured."
     ]
   }

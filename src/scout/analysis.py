@@ -6,6 +6,7 @@
 import re
 import statistics
 import unicodedata
+from collections.abc import Set
 from datetime import UTC, datetime
 from math import isfinite
 from typing import Literal
@@ -73,23 +74,42 @@ def is_relevant_title(title: str, title_variants: list[str]) -> bool:
     return False
 
 
-def location_matches(posting: Posting, aliases: list[str]) -> bool:
+def derive_metro_parents(postings: list[Posting], aliases: list[str]) -> set[str]:
+    """Infer a local parent from explicit aliases in retrieved area hierarchies."""
+    alias_keys = {alias.strip().casefold() for alias in aliases if alias.strip()}
+    parents = {}
+    # Adzuna can put a county between state and city in US-style hierarchies.
+    # The county is a heuristic for the metro area, disclosed in the brief.
+    for posting in postings:
+        for index, place in enumerate(posting.location_area[3:], start=3):
+            if place.strip().casefold() in alias_keys:
+                parent = posting.location_area[index - 1].strip()
+                if parent:
+                    parents.setdefault(parent.casefold(), parent)
+    return set(parents.values())
+
+
+def location_matches(
+    posting: Posting, aliases: list[str], metro_parents: Set[str] = frozenset()
+) -> bool:
     """Use Adzuna's hierarchy or a complete place name to keep the geographic scope."""
     if not aliases:
         return True
     area = {place.strip().casefold() for place in posting.location_area}
     display = posting.location.casefold()
-    return any(
+    return bool(area.intersection(parent.strip().casefold() for parent in metro_parents)) or any(
         alias in area or re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", display)
         for name in aliases
         if (alias := name.strip().casefold())
     )
 
 
-def is_relevant_posting(posting: Posting, plan: SearchPlan) -> bool:
+def is_relevant_posting(
+    posting: Posting, plan: SearchPlan, metro_parents: Set[str] = frozenset()
+) -> bool:
     """Require both the occupation and geographic scope before analysing a posting."""
     return is_relevant_title(posting.title, plan.title_variants) and location_matches(
-        posting, plan.location_aliases
+        posting, plan.location_aliases, metro_parents
     )
 
 

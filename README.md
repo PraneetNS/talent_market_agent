@@ -96,26 +96,27 @@ The Markdown brief prints to the terminal. With `--save-dir`, the CLI creates th
 ## Sample runs
 
 - [Data Analyst, Bangalore](samples/01_clear_data_analyst_bangalore/) went directly to search. Of 64 title matches, the location filter excluded none and analysis confirmed 54.
-- [Engineer, Texas](samples/02_ambiguous_engineer_texas/) paused and resumed with Software Engineering and Austin as the answers. Of 106 title matches, the location filter excluded 76 and analysis confirmed 21.
+- [Engineer, Texas](samples/02_ambiguous_engineer_texas/) paused and resumed with Software Engineering and Austin as the answers. Analysis confirmed all 59 title matches, including 42 admitted by the Travis County heuristic.
 
 These samples are snapshots of live Adzuna data from 14 December 2026, so counts and pay figures will differ on a later run.
 
 ## Key design decisions
 
 - Gemini reads requests, judges posting text, and drafts the narrative. Python computes counts, rates, salary statistics, and confidence.
-- Broadening and batch selection require both a title match and a location match. A title must include all meaningful tokens from a variant. A location alias must match an area entry or appear as a whole word in the display location. Gemini then checks the remaining postings for occupational fit.
+- Broadening and batch selection require both a title match and a location match. A title must include all meaningful tokens from a variant. A location alias can match an area entry or appear as a whole word in the display location. A strict area match below the state level can also identify a county. The filter accepts other postings in that county as a metro heuristic and discloses those inclusions in the brief. Gemini checks the remaining postings for occupational fit.
 - The first retry expands the date window from 30 to 60 days and keeps the requested location. The second expands it to 90 days, adds the plain role as a variant when needed, and uses the broader region when the plan has one. The brief identifies that wider scope.
 - Predicted pay is excluded because it comes from the data provider's estimate. Disclosed amounts are annualized. A pay band needs at least five observations.
 - Confidence follows the evidence count for each finding. High starts at 50 postings, Medium covers 15–49, and Low covers fewer than 15. Small samples are directional, even if the overall search is larger.
 - Annual salary bounds are deliberately wide sanity checks, not market estimates. Below the currency's floor, the code tests hourly annualization first, then monthly annualization. It retains the first plausible value, omits values that still fail, and reports both adjustments. See [the bounds](src/scout/analysis.py).
 - `interrupt()` is the first operation in `clarify` because LangGraph restarts the node on resume. Keeping external calls out of that node prevents duplicate side effects.
 - Descriptions sent to Gemini are capped at 600 characters. Up to 200 matches are analysed in one batch to avoid splitting a moderate sample. Larger samples use groups of 100, which fit comfortably in context and keep large requests manageable.
+- The CLI caps parallel batch work at three. On a structured Gemini call, a rate-limit or quota error retries the same request after waits of 4, 8, and 16 seconds plus small jitter. Those waits use a separate budget from malformed-output retries.
 
 ## Known limitations
 
 - Adzuna returns truncated descriptions. A skill may be absent from the returned text even when it matters to the employer, so skill shares are lower bounds.
 - The hiring outlook uses demand-side posting data. The agent does not measure candidate supply, applicant quality, or time-to-hire directly.
-- The title filter can miss unusual titles before Gemini sees them. Location matching depends on Adzuna's area data and the aliases Gemini produced. A nearby suburb can be excluded if neither the area nor the display name includes an alias.
+- The title filter can miss unusual titles before Gemini sees them. Location matching depends on Adzuna's area data and the aliases Gemini produced. A nearby suburb can be missed when the data lacks a matching alias or an inferred county. A county can also cover more territory than the city's actual labor market.
 - When the fetch cap is reached, the retrieved counts are a lower bound. The agent does not measure the full market size.
 - `MemorySaver` is in-process only. If the process exits during a pause, the run is lost.
 - When Adzuna supplies no currency, the agent falls back to the search country or the user's explicit currency. It does not verify each employer's intended currency or convert between currencies.

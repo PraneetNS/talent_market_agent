@@ -1,5 +1,7 @@
 """Share one model configuration so graph steps use consistent defaults."""
 
+from random import uniform
+from time import sleep as _sleep
 from typing import TypeVar
 
 from langchain_core.messages import BaseMessage, HumanMessage
@@ -33,20 +35,34 @@ def invoke_structured(
     *,
     max_tokens: int = 4096,
 ) -> StructuredModel:
-    """Give Gemini validation feedback before the caller falls back to Python."""
+    """Back off on quota errors and reserve correction messages for other failures."""
     conversation = list(messages)
-    for attempt in range(retries + 1):
+    corrections = 0
+    rate_waits = 0
+    while corrections <= retries:
         try:
             result = get_llm(max_tokens=max_tokens).with_structured_output(schema).invoke(conversation)
             if not isinstance(result, schema):
                 raise TypeError(f"Expected {schema.__name__} output.")
             return result
         except Exception as error:
-            if attempt == retries:
+            detail = f"{type(error).__name__} {error}".casefold()
+            if any(marker in detail for marker in (
+                "429", "resourceexhausted", "resource_exhausted", "rate limit", "ratelimit", "quota",
+            )):
+                if rate_waits == 3:
+                    raise StructuredOutputError(
+                        f"{schema.__name__} output failed after rate-limit retries."
+                    ) from error
+                _sleep(4 * 2**rate_waits + uniform(0, 0.5))
+                rate_waits += 1
+                continue
+            if corrections == retries:
                 raise StructuredOutputError(
                     f"{schema.__name__} output failed after retries."
                 ) from error
             conversation.append(
                 HumanMessage(f"The structured output failed: {error}\nReturn a corrected output.")
             )
+            corrections += 1
     raise StructuredOutputError("No structured output attempts were made.")

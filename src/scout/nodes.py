@@ -14,6 +14,7 @@ from .analysis import (
     build_facts,
     clean_annual_salary,
     confidence_for,
+    derive_metro_parents,
     is_relevant_posting,
     is_relevant_title,
     location_matches,
@@ -340,7 +341,10 @@ def check_enough_node(state: ScoutState) -> dict:
     """Base the collection decision on postings related to the hiring role."""
     plan = state["search_plan"]
     assert plan is not None
-    relevant_count = sum(is_relevant_posting(posting, plan) for posting in state["postings"])
+    metro_parents = derive_metro_parents(state["postings"], plan.location_aliases)
+    relevant_count = sum(
+        is_relevant_posting(posting, plan, metro_parents) for posting in state["postings"]
+    )
     enough = relevant_count >= MIN_RELEVANT_POSTINGS
     if not enough and state["retry_count"] >= 2:
         return {
@@ -480,15 +484,29 @@ def merge_analysis_node(state: ScoutState) -> dict:
         "and the percentages understate true demand.",
     ]
     if plan is not None:
+        metro_parents = derive_metro_parents(state["postings"], plan.location_aliases)
         outside = sum(
             is_relevant_title(posting.title, plan.title_variants)
-            and not location_matches(posting, plan.location_aliases)
+            and not location_matches(posting, plan.location_aliases, metro_parents)
             for posting in state["postings"]
         )
         if outside:
             assumptions.append(
                 f"{outside} title-matched postings were outside {plan.location} and were excluded."
             )
+        for parent in sorted(metro_parents, key=str.casefold):
+            places = Counter(
+                posting.location_area[-1].strip()
+                for posting in relevant
+                if not location_matches(posting, plan.location_aliases)
+                and location_matches(posting, plan.location_aliases, {parent})
+            )
+            if places:
+                examples = ", ".join(place for place, _ in places.most_common(3))
+                assumptions.append(
+                    f"{places.total()} postings tagged to other places in {parent} "
+                    f"(e.g. {examples}) were included as part of the {request.location} area."
+                )
         if len(state["postings"]) >= plan.target_postings:
             assumptions.append(
                 f"The fetch cap ({plan.target_postings} postings) was reached, so counts are "
