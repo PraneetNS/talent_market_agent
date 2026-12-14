@@ -4,6 +4,8 @@
 
 Talent Market Scout turns a hiring request into a market brief based on live Adzuna job postings. It asks for clarification when the role or location is ambiguous, then searches the agreed market and broadens the date window if coverage is thin. Google Gemini reads requests and posting text, while Python calculates the counts, pay statistics, and confidence levels. The CLI prints the brief and can save the brief and clarification answers for review.
 
+[Project write-up](WRITEUP.md)
+
 ## Architecture
 
 ```mermaid
