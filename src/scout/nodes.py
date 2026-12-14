@@ -28,7 +28,7 @@ from .analysis import (
     scope_text,
 )
 from .config import DEFAULT_COUNTRY
-from .memory import load_location, save_location
+from .memory import load_currency, load_location, resolve_report_currency, save_currency, save_location
 from .llm import StructuredOutputError, get_llm, invoke_structured
 from .schemas import (
     BatchAnalysis,
@@ -218,12 +218,19 @@ def plan_node(state: ScoutState, config: RunnableConfig, *, store: BaseStore | N
             "target_postings": 100,
         }
     )
-    if not (request.currency or "").strip():
-        currency = CURRENCY_BY_COUNTRY.get(country_code)
-        request = request.model_copy(update={"currency": currency})
-        if currency:
-            basis = "location" if request.location.strip() else "the default country"
-            assumptions.append(f"Currency assumed to be {currency} based on {basis}")
+    user_id = config.get("configurable", {}).get("user_id")
+    stated = (request.currency or "").strip()
+    saved = load_currency(store, user_id)
+    currency, currency_note = resolve_report_currency(stated, saved, CURRENCY_BY_COUNTRY.get(country_code))
+    if stated and store is not None and user_id:
+        save_currency(store, user_id, stated)
+    elif stated:
+        currency_note = None
+    elif not saved and currency and not original_location:
+        currency_note = f"Currency assumed to be {currency} based on the default country"
+    if currency_note:
+        assumptions.append(currency_note)
+    request = request.model_copy(update={"currency": currency})
     if request.work_mode is None:
         assumptions.append("Work mode was not specified and was ignored in the search.")
     if not (request.seniority or "").strip():

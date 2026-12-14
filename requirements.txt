@@ -1,4 +1,5 @@
 langgraph
+langgraph-checkpoint-sqlite>=3.0.1
 langchain
 langchain-core
 langchain-google-genai

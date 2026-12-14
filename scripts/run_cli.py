@@ -12,6 +12,7 @@ from langgraph.types import Command
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from scout.graph import build_graph
+from scout.memory import clear_preferences, get_store
 from scout.nodes import count_relevant_postings
 from scout.render import brief_to_markdown
 from scout.state import ScoutState
@@ -50,9 +51,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Collect talent market postings.")
     parser.add_argument("hiring_request", help="Role and location to search for.")
     parser.add_argument("--thread-id", default=str(uuid4()))
+    parser.add_argument("--user-id", default="default", help="User key for saved preferences.")
+    parser.add_argument("--forget-preferences", action="store_true", help="Clear this user's preferences and exit.")
     parser.add_argument("--review-plan", action="store_true", help="Pause to review the search plan.")
     parser.add_argument("--save-dir", type=Path, help="Save the brief and clarification answers here.")
     args = parser.parse_args()
+    user_id = args.user_id.strip() or "default"
+    store = get_store()
+    if args.forget_preferences:
+        clear_preferences(store, user_id)
+        print(f"Cleared saved preferences for {user_id}.")
+        return
 
     initial_state: ScoutState = {
         "request": None,
@@ -70,9 +79,9 @@ def main() -> None:
         "assumptions": [],
         "errors": [],
     }
-    graph = build_graph()
+    graph = build_graph(store=store)
     config = {
-        "configurable": {"thread_id": args.thread_id, "review_plan": args.review_plan},
+        "configurable": {"thread_id": args.thread_id, "review_plan": args.review_plan, "user_id": user_id},
         "max_concurrency": 3,
     }
     result = graph.invoke(initial_state, config=config)
