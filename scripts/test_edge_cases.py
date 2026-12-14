@@ -199,3 +199,37 @@ if __name__ == "__main__":
     bypassed = review_graph.invoke(review_state, disabled)
     assert "__interrupt__" not in bypassed and bypassed["search_plan"] == plan
     print("Plan review is bypassed when the flag is off.")
+
+    from scout.memory import clear_preferences, get_store, load_location, save_location
+    from scout.nodes import intake_node
+
+    store = get_store()
+    save_location(store, "tester", "Pune")
+    assert load_location(store, "tester") == "Pune" and load_location(store, "other") == ""
+    saved_request = HiringRequest(role="Data Analyst", location="")
+    llm = Mock()
+    llm.with_structured_output.return_value.invoke.return_value = saved_request
+    with patch("scout.nodes.get_llm", return_value=llm):
+        filled = intake_node({"raw_input": "Data Analyst"}, {"configurable": {"user_id": "tester"}}, store=store)
+        assert filled["request"].location == "Pune" and "saved location" in filled["assumptions"][0]
+        assert intake_node({"raw_input": "Data Analyst"}, {"configurable": {}}, store=store)["request"].location == ""
+    clear_preferences(store, "tester")
+    assert load_location(store, "tester") == ""
+    print("Saved location fills a blank location only for that user and can be cleared.")
+
+    models = []
+
+    def limited(*args, **kwargs):
+        models.append(kwargs.get("model"))
+        client = Mock()
+        if kwargs.get("model") == "fallback-model":
+            client.with_structured_output.return_value.invoke.return_value = request
+        else:
+            client.with_structured_output.return_value.invoke.side_effect = RuntimeError("429 quota")
+        return client
+
+    with patch("scout.llm.get_llm", side_effect=limited), patch("scout.llm._sleep"), \
+            patch("scout.llm.LLM_FALLBACK_MODEL", "fallback-model"):
+        assert invoke_structured(HiringRequest, messages, retries=0) == request
+    assert models == [None] * 4 + ["fallback-model"]
+    print("Persistent rate limits switch once to the fallback model.")

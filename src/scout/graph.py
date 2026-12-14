@@ -7,6 +7,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 from langgraph.types import Send
 
 from .analysis import derive_metro_parents, is_relevant_posting
@@ -80,7 +81,7 @@ def fan_out_batches(state: ScoutState) -> list[Send] | Literal["merge_analysis"]
     ]
 
 
-def build_graph() -> CompiledStateGraph:
+def build_graph(store: BaseStore | None = None) -> CompiledStateGraph:
     """Compile a graph that can resume a paused run on the same thread."""
     graph = StateGraph(ScoutState)
     graph.add_node("intake", intake_node)
@@ -122,4 +123,4 @@ def build_graph() -> CompiledStateGraph:
     else:
         # Earlier checkpoints predate explicit MessagePack type registration.
         checkpointer = MemorySaver()
-    return graph.compile(checkpointer=checkpointer)
+    return graph.compile(checkpointer=checkpointer, store=store)

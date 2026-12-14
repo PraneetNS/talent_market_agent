@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.store.base import BaseStore
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
@@ -27,6 +28,7 @@ from .analysis import (
     scope_text,
 )
 from .config import DEFAULT_COUNTRY
+from .memory import load_location, save_location
 from .llm import StructuredOutputError, get_llm, invoke_structured
 from .schemas import (
     BatchAnalysis,
@@ -63,8 +65,8 @@ CURRENCY_BY_COUNTRY = {
 }
 
 
-def intake_node(state: ScoutState) -> dict:
-    """Preserve the user's criteria without guessing details during intake."""
+def intake_node(state: ScoutState, config: RunnableConfig, *, store: BaseStore | None = None) -> dict:
+    """Preserve the user's criteria, filling a blank location from the user's saved one."""
     request = get_llm().with_structured_output(HiringRequest).invoke(
         [
             SystemMessage(
@@ -76,7 +78,12 @@ def intake_node(state: ScoutState) -> dict:
             HumanMessage(state["raw_input"]),
         ]
     )
-    return {"request": request}
+    assumptions = []
+    saved = load_location(store, config.get("configurable", {}).get("user_id"))
+    if saved and not request.location.strip():
+        request = request.model_copy(update={"location": saved})
+        assumptions.append(f"No location was given; used your saved location, {saved}.")
+    return {"request": request, "assumptions": assumptions}
 
 
 def check_clarity_node(state: ScoutState) -> dict:
@@ -157,10 +164,11 @@ def refine_request_node(state: ScoutState) -> dict:
     return {"request": refinement.request, "assumptions": refinement.assumptions}
 
 
-def plan_node(state: ScoutState) -> dict:
+def plan_node(state: ScoutState, config: RunnableConfig, *, store: BaseStore | None = None) -> dict:
     """Set the initial search scope and record defaults that affect the evidence."""
     request = state["request"]
     assert request is not None
+    save_location(store, config.get("configurable", {}).get("user_id"), request.location)
     plan = get_llm().with_structured_output(SearchPlan).invoke(
         [
             SystemMessage(
