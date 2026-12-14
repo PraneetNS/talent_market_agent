@@ -3,20 +3,25 @@
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
 from .analysis import (
+    MIN_RELEVANT_POSTINGS,
     build_facts,
+    clean_annual_salary,
+    confidence_for,
     is_relevant_title,
+    normalize_company,
     normalize_skill,
     posting_annual_salary,
     recency_stats,
     salary_stats,
 )
+from .config import DEFAULT_COUNTRY
 from .llm import StructuredOutputError, get_llm, invoke_structured
 from .schemas import (
     BatchAnalysis,
@@ -36,9 +41,6 @@ from .schemas import (
 )
 from .state import ScoutState
 from .tools import dedupe_postings, search_jobs
-
-# Require a baseline sample of 30 relevant titles before proceeding without broadening.
-MIN_RELEVANT_POSTINGS = 30
 
 DEMAND_ONLY_NOTE = (
     "Hiring outlook is inferred from demand-side posting data only; "
@@ -84,15 +86,26 @@ def check_clarity_node(state: ScoutState) -> dict:
                 "Texas could mean a statewide search or a search in a particular city. "
                 "Data Analyst in Bangalore is clear. Missing seniority, work mode, or "
                 "currency alone never makes a request unclear. For an unclear request, "
-                "ask one to three focused questions. For a clear request, return no questions."
+                "ask one focused question per unclear field, role first and location second. "
+                "Ask at most two questions. For a clear request, return no questions."
             ),
             HumanMessage(request.model_dump_json()),
         ]
     )
-    return {
-        "needs_clarification": not check.is_clear,
-        "clarifying_questions": check.questions[:3],
-    }
+    missing_questions = []
+    if not request.role.strip():
+        missing_questions.append("What role are you hiring for?")
+    if not request.location.strip():
+        missing_questions.append("Where should the job search be located?")
+    needs_clarification = bool(missing_questions) or not check.is_clear
+    questions = []
+    if needs_clarification:
+        questions = (
+            ([] if check.is_clear else check.questions[:2])
+            or missing_questions
+            or ["What role or location should the search use?"]
+        )
+    return {"needs_clarification": needs_clarification, "clarifying_questions": questions}
 
 
 def clarify_node(state: ScoutState) -> dict:
@@ -113,10 +126,13 @@ def refine_request_node(state: ScoutState) -> dict:
                 "When an answer narrows a location, retain its previously stated state "
                 "or country. Express the role as a job title rather than a discipline. "
                 "If an answer is vague or empty, such as anything, idk, or an empty string, "
-                "choose the most common interpretation consistent with the request. "
+                "choose the most common specific role consistent with a stated discipline "
+                "or broad role. Keep role empty when there is no clue about the role. "
+                "If no location was stated and no answer identifies one, keep location "
+                "empty so the planner can use its documented default. "
                 "Record each choice as an assumption, for example: User did not specify "
                 "engineering discipline; assumed Software Engineer. Use an assumption "
-                "only to resolve the role or location. Never infer seniority, work_mode, "
+                "only to resolve an ambiguity within the stated criteria. Never infer seniority, work_mode, "
                 "or currency. Keep these null unless explicitly stated in the original "
                 "request or answers. For Engineer, Texas with answers anything and Austin, "
                 "use role Software Engineer, seniority null, and location Austin, Texas. "
@@ -144,9 +160,12 @@ def plan_node(state: ScoutState) -> dict:
         [
             SystemMessage(
                 "Plan an Adzuna job search for the hiring request. Provide two to four "
-                "distinct title variants for the same role, accounting for specific "
-                "seniority where given. Use the requested location and its two-letter "
-                "Adzuna country code, such as in, us, gb, au, ca, de, or fr. Use "
+                "genuinely different titles used for the same role. Do not add variants "
+                "that only differ by seniority. Do not include seniority words such as "
+                "Junior, Senior, Lead, Staff, or Principal unless the user specified seniority. "
+                "Use the requested location and its two-letter Adzuna country code, "
+                "such as in, us, gb, au, ca, de, or fr. If the location is blank, "
+                f"keep it blank and set the country code to {DEFAULT_COUNTRY}. Use "
                 "max_days_old=30 and target_postings=100."
             ),
             HumanMessage(request.model_dump_json()),
@@ -155,16 +174,20 @@ def plan_node(state: ScoutState) -> dict:
     if not 2 <= len(plan.title_variants) <= 4:
         raise ValueError("The search plan must contain two to four title variants.")
     country_code = plan.country_code.strip().lower()
+    assumptions = []
+    if not request.location.strip():
+        country_code = DEFAULT_COUNTRY
+        plan = plan.model_copy(update={"location": ""})
+        assumptions.append("No location was provided; searched all of the United States.")
     plan = plan.model_copy(
         update={"country_code": country_code, "max_days_old": 30, "target_postings": 100}
     )
-
-    assumptions = []
     if not (request.currency or "").strip():
         currency = CURRENCY_BY_COUNTRY.get(country_code)
         request = request.model_copy(update={"currency": currency})
         if currency:
-            assumptions.append(f"Currency assumed to be {currency} based on location")
+            basis = "location" if request.location.strip() else "the default country"
+            assumptions.append(f"Currency assumed to be {currency} based on {basis}")
     if request.work_mode is None:
         assumptions.append("Work mode was not specified and was ignored in the search.")
     if not (request.seniority or "").strip():
@@ -184,6 +207,7 @@ def fetch_node(state: ScoutState) -> dict:
             "Call search_jobs for each title variant in the provided plan. Use the "
             "planned location, country code, and max_days_old for each call. When a "
             "work mode is specified, use it as a search keyword where appropriate. "
+            "An empty location means search the whole country, so pass an empty where. "
             "Tool replies report how many postings were returned or an error. "
             "Use page numbers as needed to work toward the target posting count. "
             "Avoid repeating identical searches within this turn and stop calling "
@@ -195,6 +219,7 @@ def fetch_node(state: ScoutState) -> dict:
     ]
     postings = list(state["postings"])
     errors = []
+    fatal = False
 
     for _ in range(6):
         response = model.invoke(messages)
@@ -207,12 +232,18 @@ def fetch_node(state: ScoutState) -> dict:
                 if call["name"] != search_jobs.name:
                     result = {"error": f"Unknown search tool: {call['name']}", "results": []}
                 else:
-                    result = search_jobs.invoke(call["args"])
+                    arguments = call["args"]
+                    if not plan.location:
+                        arguments = {**arguments, "where": "", "country": plan.country_code}
+                    result = search_jobs.invoke(arguments)
             except ValidationError:
                 result = {"error": "Adzuna search received invalid tool arguments.", "results": []}
 
             if isinstance(result, dict):
                 errors.append(result["error"])
+                if result["error"].startswith("[fatal]"):
+                    fatal = True
+                    break
                 feedback = result
             else:
                 for raw_posting in result:
@@ -226,6 +257,8 @@ def fetch_node(state: ScoutState) -> dict:
             messages.append(
                 ToolMessage(content=json.dumps(feedback), tool_call_id=call["id"])
             )
+        if fatal:
+            break
 
     unique = dedupe_postings([posting.model_dump() for posting in postings])
     return {"postings": [Posting.model_validate(posting) for posting in unique], "errors": errors}
@@ -291,13 +324,17 @@ def start_analysis_node(state: ScoutState) -> dict:
     return {}
 
 
-def _rank_names(entries: Iterable[tuple[str, int]], limit: int | None = None) -> dict[str, int]:
+def _rank_names(
+    entries: Iterable[tuple[str, int]],
+    limit: int | None = None,
+    merge_key: Callable[[str], str] = str.casefold,
+) -> dict[str, int]:
     """Combine case-insensitive counts while keeping the first display spelling."""
     counts: Counter[str] = Counter()
     displays = {}
     for name, count in entries:
         clean = " ".join(name.split())
-        key = clean.casefold()
+        key = merge_key(clean)
         if key:
             displays.setdefault(key, clean)
             counts[key] += count
@@ -341,6 +378,8 @@ def analyse_batch_node(payload: dict) -> dict:
                     )
                 ),
             ],
+            # The single-batch path may need to return skills for up to 200 postings.
+            max_tokens=24_576,
         )
         for extraction in batch.extractions:
             if extraction.posting_id in posting_ids:
@@ -378,7 +417,7 @@ def analyse_batch_node(payload: dict) -> dict:
     result = BatchAnalysis(
         postings_count=len(postings),
         skill_counts=_rank_names(skills),
-        top_employers=_rank_names(employers),
+        top_employers=_rank_names(employers, merge_key=normalize_company),
         salaries_annual=salaries,
         postings_with_salary=disclosed_count,
         relevant_ids=relevant_ids,
@@ -397,8 +436,12 @@ def merge_analysis_node(state: ScoutState) -> dict:
     disclosed = sum(batch.postings_with_salary for batch in batches)
     assumptions = [
         f"Salary statistics use only disclosed salaries ({disclosed} of {len(relevant)} "
-        "relevant postings); Adzuna-predicted salaries are excluded."
+        "relevant postings); Adzuna-predicted salaries are excluded.",
+        "Adzuna returns shortened job descriptions, so skill counts are lower bounds "
+        "and the percentages understate true demand.",
     ]
+    if any(error.startswith("Batch ") for error in state.get("errors", [])):
+        assumptions.append("Batches with extraction errors retain title matches without Gemini confirmation.")
     currency = request.currency
     if not currency and salaries:
         currencies = {
@@ -414,17 +457,39 @@ def merge_analysis_node(state: ScoutState) -> dict:
     if currency and len(salaries) < disclosed:
         assumptions.append(f"The pay band uses only salaries in {currency}.")
 
+    clean_salaries = []
+    salary_changes: Counter[str] = Counter()
+    for salary in salaries:
+        cleaned, status = clean_annual_salary(salary, currency)
+        if cleaned is not None:
+            clean_salaries.append(cleaned)
+        salary_changes[status] += 1
+    if converted := salary_changes["reinterpreted"]:
+        subject = "salary was" if converted == 1 else "salaries were"
+        assumptions.append(
+            f"{converted} disclosed {subject} interpreted as hourly or monthly and converted to annual pay."
+        )
+    if excluded := salary_changes["excluded"]:
+        subject = "salary was" if excluded == 1 else "salaries were"
+        assumptions.append(f"{excluded} implausible disclosed {subject} excluded from the pay band.")
+
+    employers = _rank_names(
+        (item for batch in batches for item in batch.top_employers.items()),
+        merge_key=normalize_company,
+    )
+    top_employer_postings = sum(list(employers.values())[:5])
     merged = {
         "relevant_count": len(relevant),
         "total_fetched": len(state["postings"]),
+        "retry_count": state["retry_count"],
         "batches": len(batches),
         "top_skills": _rank_names((item for batch in batches for item in batch.skill_counts.items()), 15),
-        "top_employers": _rank_names(
-            (item for batch in batches for item in batch.top_employers.items()), 10
-        ),
+        "top_employers": dict(list(employers.items())[:10]),
+        "distinct_employers": len(employers),
+        "top_five_employer_share": top_employer_postings / len(relevant) if relevant else 0.0,
         "top_titles": _rank_names(((posting.title, 1) for posting in relevant), 5),
         "salary_currency": currency,
-        "salary_stats": salary_stats(salaries),
+        "salary_stats": salary_stats(clean_salaries),
         "postings_with_salary": disclosed,
         "pay_disclosure_share": disclosed / len(relevant) if relevant else 0.0,
         "recency_stats": recency_stats(relevant),
@@ -432,14 +497,26 @@ def merge_analysis_node(state: ScoutState) -> dict:
     return {"merged_analysis": merged, "assumptions": assumptions}
 
 
-def _fallback_draft(facts: list[dict], role: str, skills: list[str], reason: str) -> BriefDraft:
+def _market_summary(facts: dict[str, dict]) -> str:
+    """Supply factual market prose when a generated summary is missing or thin."""
+    volume = (facts.get("thin_evidence") or facts["volume"])["text"].rstrip(".")
+    recency = facts["recency"]["text"].split(". ", 1)[0].rstrip(".")
+    evidence = f"{volume}, and {recency[:1].lower()}{recency[1:]}."
+    pay = (facts.get("salary") or facts["pay_disclosure"])["text"].split(". ", 1)[0]
+    sentences = [evidence, pay.rstrip(".") + "."]
+    if skill := facts.get("skill_1"):
+        sentences.append(skill["text"])
+    return " ".join(sentences)
+
+
+def _fallback_draft(facts: list[dict], role: str, skills: list[str]) -> BriefDraft:
     """Publish the measured facts when the model cannot draft a reliable brief."""
     return BriefDraft(
-        summary=facts[0]["text"],
+        summary=_market_summary({fact["id"]: fact for fact in facts}),
         insights=[InsightDraft(fact_id=fact["id"], statement=fact["text"]) for fact in facts],
         suggested_title=role,
         top_skills=skills[:5],
-        hiring_outlook=HiringOutlook(label="Competitive", reason=reason),
+        hiring_outlook=HiringOutlook(label="Competitive", reason=""),
     )
 
 
@@ -453,64 +530,106 @@ def write_brief_node(state: ScoutState) -> dict:
     request = state["request"]
     plan = state["search_plan"]
     merged = state["merged_analysis"]
-    assert request is not None and plan is not None and merged is not None
+    assert request is not None
+    data_issues = [f"Data issue: {error}" for error in list(dict.fromkeys(state["errors"]))[:5]]
+    if not request.role.strip() or not merged or not merged["relevant_count"]:
+        if not request.role.strip():
+            summary = "The request was too vague to search: no job role could be identified."
+            reason = "Not assessed from data: no job role could be identified."
+            notes = [summary]
+        else:
+            location = request.location.strip() or "the United States"
+            ending = ", even after broadening the search." if state["retry_count"] >= 2 else "."
+            summary = f"No relevant postings were found for {request.role} in {location}{ending}"
+            reason = "Not assessed from data: no relevant postings were found."
+            notes = []
+        notes += ["The Competitive label is a neutral default when no evidence is available.", DEMAND_ONLY_NOTE]
+        brief = MarketBrief(
+            summary=summary,
+            insights=[Insight(statement=summary, confidence="Low", postings_behind=0)],
+            recommendations=Recommendations(
+                suggested_title=request.role,
+                salary_band="Not enough disclosed salaries for a reliable band (0 found)",
+                top_skills=[],
+            ),
+            hiring_outlook=HiringOutlook(label="Competitive", reason=reason),
+            run_notes=RunNotes(
+                questions_asked=state["clarifying_questions"],
+                answers_given=state["clarifying_answers"],
+                postings_analysed=0,
+                assumptions=[*state["assumptions"], *data_issues, *notes],
+            ),
+        )
+        return {"brief": brief, "assumptions": notes}
+
+    assert plan is not None
     facts = build_facts(merged, request, plan)
+    facts_by_id = {fact["id"]: fact for fact in facts}
     titles = [*merged["top_titles"], request.role]
     skills = list(merged["top_skills"])
     errors = []
-    notes = []
-    if merged["relevant_count"] == 0:
-        reason = "Competitive is the default because no postings matched the request."
-        notes.append(reason)
-        draft = _fallback_draft(facts, request.role, skills, reason)
-    else:
-        try:
-            draft = invoke_structured(
-                BriefDraft,
-                [
-                    SystemMessage(
-                        "Write a hiring brief using only the supplied facts. Do not add outside "
-                        "knowledge, do arithmetic, or change or invent any number. The summary "
-                        "is two to three sentences. Write four to seven distinct insights that "
-                        "reference a supplied fact_id and paraphrase only that fact. Choose the "
-                        "suggested title exactly from the supplied titles. Choose three to six "
-                        "supplied skills, or all available if fewer than three. Use exactly one "
-                        "outlook label. Favourable means plenty of talent relative to demand "
-                        "and standard pay is competitive. Competitive means many employers "
-                        "are chasing the same profile, so pay and ad quality matter. Hard to fill "
-                        "means scarce talent or high demand, with a potential long time-to-hire "
-                        "or premium pay. Base the outlook on demand-side signals only and make "
-                        "that limitation explicit. The one-line reason must cite at least one "
-                        "number from the supplied facts. Do not claim candidate supply was measured."
-                    ),
-                    HumanMessage(
-                        json.dumps(
-                            {"facts": facts, "titles": titles, "skills": skills}, ensure_ascii=False
-                        )
-                    ),
-                ],
-            )
-            allowed_numbers = _numbers(" ".join(fact["text"] for fact in facts))
-            outlook_numbers = _numbers(draft.hiring_outlook.reason)
-            if (
-                not _numbers(draft.summary) <= allowed_numbers
-                or not outlook_numbers
-                or not outlook_numbers <= allowed_numbers
-                or len(draft.hiring_outlook.reason.splitlines()) != 1
-            ):
-                raise StructuredOutputError("The draft used unsupported or missing figures.")
-        except StructuredOutputError:
-            reason = "Competitive is the default because the evidence-based draft could not be completed."
-            errors.append("Brief drafting failed validation or exhausted retries. Used measured facts.")
-            draft = _fallback_draft(facts, request.role, skills, reason)
+    notes = [DEMAND_ONLY_NOTE]
+    try:
+        draft = invoke_structured(
+            BriefDraft,
+            [
+                SystemMessage(
+                    "Write a hiring brief using only the supplied facts. Do not add outside "
+                    "knowledge, do arithmetic, or change or invent any number. Write two "
+                    "to three sentences about the market itself. Start with a market fact, "
+                    "without introducing a brief, report, or analysis. "
+                    "Describe volume and recency, pay or disclosure, and the leading skills "
+                    "if available. If thin_evidence is supplied, say findings are thin and "
+                    "give the relevant posting count. Write four to seven distinct insights "
+                    "each grounded in its fact_id. Say skills are mentioned in posting text, "
+                    "never required by a percentage of employers. Choose the suggested title "
+                    "and three to six skills exactly from the supplied lists, or all skills "
+                    "if fewer than three. Favourable means plenty of talent relative to "
+                    "demand and standard pay is competitive. Competitive means many employers "
+                    "are chasing the same profile, so pay and ad quality matter. Hard to fill "
+                    "means scarce talent or high demand, with a potential long time-to-hire "
+                    "or premium pay. The outlook reason must state it uses demand-side signals "
+                    "only, in one sentence citing at least two numbers from different facts. "
+                    "Say many employers only if you cite the distinct-employer count. "
+                    "Do not claim candidate supply was measured."
+                ),
+                HumanMessage(
+                    json.dumps({"facts": facts, "titles": titles, "skills": skills}, ensure_ascii=False)
+                ),
+            ],
+        )
+    except StructuredOutputError:
+        errors.append("Brief drafting failed after retries. Used measured facts.")
+        notes.append("The Competitive label is a neutral default because brief drafting failed.")
+        draft = _fallback_draft(facts, request.role, skills)
 
-    facts_by_id = {fact["id"]: fact for fact in facts}
+    summary = draft.summary.strip()
+    allowed_numbers = _numbers(" ".join(fact["text"] for fact in facts))
+    # Reuse exact fact wording for thin evidence if the draft omits that warning or the count.
+    thin = facts_by_id.get("thin_evidence")
+    if (
+        not 2 <= len(re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", summary)) <= 3
+        or not _numbers(summary) <= allowed_numbers
+        or re.search(r"\b(?:this|the) (?:\w+ ){0,3}(?:brief|report)\b", summary, re.IGNORECASE)
+        or not re.search(r"\b(?:dated|median age|last (?:7|14) days|past (?:7|14) days)\b",
+                         summary, re.IGNORECASE)
+        or not re.search(r"\b(?:pay|salar(?:y|ies))\b", summary, re.IGNORECASE)
+        or (skills and not any(skill.casefold() in summary.casefold() for skill in skills))
+        or (thin and not re.search(
+            rf"(?=.*\bthin\b)(?=.*\b{merged['relevant_count']:,} relevant postings?\b)",
+            summary,
+            re.IGNORECASE | re.DOTALL,
+        ))
+    ):
+        summary = _market_summary(facts_by_id)
+
     statements = {}
     for insight in draft.insights:
         fact = facts_by_id.get(insight.fact_id)
         if fact is not None and insight.fact_id not in statements:
             statement = insight.statement.strip()
-            if not statement or not _numbers(statement) <= _numbers(fact["text"]):
+            if (insight.fact_id.startswith("skill_") or not statement
+                or not _numbers(statement) <= _numbers(fact["text"])):
                 statement = fact["text"]
             statements[insight.fact_id] = statement
     if len(statements) < 3:
@@ -532,28 +651,42 @@ def write_brief_node(state: ScoutState) -> dict:
     else:
         band = (
             f"{currency} {salary['p25']:,.0f} - {salary['p75']:,.0f} per year "
-            f"(middle 50% of {salary['n']:,} disclosed salaries)"
+            f"({confidence_for(salary['n'])} confidence: middle 50% of {salary['n']:,} disclosed salaries)"
         )
     valid_skills = {skill.casefold(): skill for skill in skills}
     selected = dict.fromkeys(
         valid_skills[key] for skill in draft.top_skills
         if (key := normalize_skill(skill).casefold()) in valid_skills
     )
-    notes.append(DEMAND_ONLY_NOTE)
+    # Cite volume and employer breadth explicitly so each number has a separate source.
+    label = draft.hiring_outlook.label
+    implication = {
+        "Favourable": "standard pay may be competitive",
+        "Competitive": "pay and ad quality matter",
+        "Hard to fill": "hiring may take longer or require premium pay",
+    }[label]
+    evidence = (
+        f"{merged['relevant_count']:,} relevant postings across "
+        f"{merged['distinct_employers']:,} distinct employers"
+    )
+    reason = (
+        f"Competitive is a neutral default because drafting failed, with demand-side evidence of {evidence}."
+        if errors else f"Demand-side signals show {evidence}, suggesting {implication}."
+    )
     brief = MarketBrief(
-        summary=draft.summary,
+        summary=summary,
         insights=insights,
         recommendations=Recommendations(
             suggested_title=draft.suggested_title if draft.suggested_title in titles else request.role,
             salary_band=band,
             top_skills=list(selected)[:6] if len(selected) >= min(3, len(skills)) else skills[:5],
         ),
-        hiring_outlook=draft.hiring_outlook,
+        hiring_outlook=HiringOutlook(label=label, reason=reason),
         run_notes=RunNotes(
             questions_asked=state["clarifying_questions"],
             answers_given=state["clarifying_answers"],
             postings_analysed=merged["relevant_count"],
-            assumptions=[*state["assumptions"], *notes],
+            assumptions=[*state["assumptions"], *data_issues, *notes],
         ),
     )
     return {"brief": brief, "assumptions": notes, "errors": errors}

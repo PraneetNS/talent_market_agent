@@ -8,6 +8,8 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 LLM_MODEL = os.getenv("LLM_MODEL", "").strip() or "gemini-3.5-flash-lite"
+# Use one documented nationwide market if clarification leaves the location blank.
+DEFAULT_COUNTRY = "us"
 
 
 def get_required_setting(name: str) -> str:

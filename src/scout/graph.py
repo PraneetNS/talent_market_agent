@@ -40,9 +40,17 @@ def route_after_clarity(state: ScoutState) -> Literal["clarify", "plan"]:
 
 def route_after_check(state: ScoutState) -> Literal["broaden", "start_analysis"]:
     """Bound retries so a sparse search can still finish."""
+    if any(error.startswith("[fatal]") for error in state["errors"]):
+        return "start_analysis"
     if not state["enough_postings"] and state["retry_count"] < 2:
         return "broaden"
     return "start_analysis"
+
+
+def route_after_refine(state: ScoutState) -> Literal["plan", "write_brief"]:
+    """Avoid calling a jobs API without an identifiable role."""
+    request = state["request"]
+    return "plan" if request and request.role.strip() else "write_brief"
 
 
 def fan_out_batches(state: ScoutState) -> list[Send] | Literal["merge_analysis"]:
@@ -89,7 +97,7 @@ def build_graph() -> CompiledStateGraph:
     graph.add_edge("intake", "check_clarity")
     graph.add_conditional_edges("check_clarity", route_after_clarity)
     graph.add_edge("clarify", "refine_request")
-    graph.add_edge("refine_request", "plan")
+    graph.add_conditional_edges("refine_request", route_after_refine)
     graph.add_edge("plan", "fetch")
     graph.add_edge("fetch", "check_enough")
     graph.add_conditional_edges("check_enough", route_after_check)

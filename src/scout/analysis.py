@@ -5,7 +5,9 @@
 
 import re
 import statistics
+import unicodedata
 from datetime import UTC, datetime
+from math import isfinite
 from typing import Literal
 
 from .schemas import HiringRequest, Posting, SearchPlan
@@ -37,6 +39,24 @@ SKILL_ALIASES = {
 }
 
 MIN_SALARY_SAMPLE = 5
+# Require a baseline of 30 relevant titles before proceeding without broadening.
+MIN_RELEVANT_POSTINGS = 30
+
+# Deliberately wide sanity bounds for annual pay, not market claims.
+PLAUSIBLE_ANNUAL = {
+    "USD": (20_000, 1_000_000),
+    "INR": (100_000, 100_000_000),
+    "GBP": (10_000, 500_000),
+    "EUR": (10_000, 500_000),
+    "AUD": (15_000, 800_000),
+    "CAD": (15_000, 800_000),
+}
+
+COMPANY_SUFFIXES = {
+    "inc", "incorporated", "llc", "ltd", "limited", "pvt", "private", "corp",
+    "corporation", "co", "company", "gmbh", "plc", "llp",
+}
+
 # Under 15 postings is directional only. At least 50 is stable enough to share
 # with a client, so confidence follows the number of postings behind each fact.
 HIGH_CONFIDENCE_MIN = 50
@@ -59,6 +79,16 @@ def normalize_skill(raw: str) -> str:
     return SKILL_ALIASES.get(cleaned.casefold(), cleaned)
 
 
+def normalize_company(name: str) -> str:
+    """Merge legal name variants while leaving meaningful name words intact."""
+    tokens = "".join(
+        char for char in name.casefold() if not unicodedata.category(char).startswith("P")
+    ).split()
+    while tokens and tokens[-1] in COMPANY_SUFFIXES:
+        tokens.pop()
+    return " ".join(tokens)
+
+
 def annualize(value: float, period: Literal["year", "month", "hour"]) -> float:
     """Put disclosed pay on one time basis without changing its currency."""
     return value * {"year": 1, "month": 12, "hour": 2080}[period]
@@ -72,6 +102,25 @@ def posting_annual_salary(posting: Posting) -> float | None:
     if not amounts:
         return None
     return annualize(statistics.mean(amounts), posting.salary_period)
+
+
+def clean_annual_salary(
+    value: float, currency: str | None,
+) -> tuple[float | None, Literal["unchanged", "reinterpreted", "excluded"]]:
+    """Flag bad provider units without trusting outliers in the published band."""
+    if not isfinite(value):
+        return None, "excluded"
+    bounds = PLAUSIBLE_ANNUAL.get((currency or "").upper())
+    if bounds is None:
+        return value, "unchanged"
+    lower, upper = bounds
+    if lower <= value <= upper:
+        return value, "unchanged"
+    if value < lower:
+        for candidate in (annualize(value, "hour"), annualize(value, "month")):
+            if lower <= candidate <= upper:
+                return candidate, "reinterpreted"
+    return None, "excluded"
 
 
 def salary_stats(values: list[float]) -> dict:
@@ -136,6 +185,13 @@ def build_facts(merged: dict, request: HiringRequest, plan: SearchPlan) -> list[
         f"within the {plan.max_days_old}-day search window.",
         relevant,
     )
+    if merged["retry_count"] >= 2 and relevant < MIN_RELEVANT_POSTINGS:
+        add(
+            "thin_evidence",
+            f"Findings are thin: only {relevant:,} relevant postings were found out of "
+            f"{fetched:,} fetched even after broadening to {plan.max_days_old} days.",
+            relevant,
+        )
     if recency["median_age_days"] is None:
         recency_text = f"No relevant postings had a usable date ({recency['ignored']:,} ignored)."
     else:
@@ -153,6 +209,12 @@ def build_facts(merged: dict, request: HiringRequest, plan: SearchPlan) -> list[
         f"Employers with the most postings: {employer_text}." if employers
         else "No employers were identified among the relevant postings.",
         sum(count for _, count in employers),
+    )
+    add(
+        "employer_breadth",
+        f"There were {merged['distinct_employers']:,} distinct employers, and the top "
+        f"five accounted for {merged['top_five_employer_share']:.0%} of relevant postings.",
+        relevant,
     )
     if salary["n"] >= MIN_SALARY_SAMPLE:
         add(
@@ -174,7 +236,8 @@ def build_facts(merged: dict, request: HiringRequest, plan: SearchPlan) -> list[
         percent = count / relevant if relevant else 0
         add(
             f"skill_{index}",
-            f"{skill} appears in {count:,} of {relevant:,} relevant postings ({percent:.0%}).",
+            f"{skill} is mentioned in the text of {count:,} of {relevant:,} "
+            f"relevant postings ({percent:.0%}).",
             count,
         )
     return facts

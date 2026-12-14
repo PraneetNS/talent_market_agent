@@ -72,6 +72,13 @@ def search_jobs(
                     return {"error": "Adzuna returned an invalid job search response.", "results": []}
 
             # HTTP statuses explain the failure without exposing the credential-bearing URL.
+            if status == 400:
+                return {"error": "[fatal] Adzuna rejected the search parameters (HTTP 400).", "results": []}
+            if status in (401, 403):
+                return {
+                    "error": f"[fatal] Adzuna rejected the credentials or access (HTTP {status}).",
+                    "results": [],
+                }
             message = f"Adzuna job search failed with HTTP {status}."
             if status != 429 and not 500 <= status <= 599:
                 return {"error": message, "results": []}

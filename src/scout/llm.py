@@ -27,13 +27,17 @@ def get_llm(max_tokens: int = 4096) -> ChatGoogleGenerativeAI:
 
 
 def invoke_structured(
-    schema: type[StructuredModel], messages: list[BaseMessage], retries: int = 2
+    schema: type[StructuredModel],
+    messages: list[BaseMessage],
+    retries: int = 2,
+    *,
+    max_tokens: int = 4096,
 ) -> StructuredModel:
     """Give Gemini validation feedback before the caller falls back to Python."""
     conversation = list(messages)
     for attempt in range(retries + 1):
         try:
-            result = get_llm().with_structured_output(schema).invoke(conversation)
+            result = get_llm(max_tokens=max_tokens).with_structured_output(schema).invoke(conversation)
             if not isinstance(result, schema):
                 raise TypeError(f"Expected {schema.__name__} output.")
             return result

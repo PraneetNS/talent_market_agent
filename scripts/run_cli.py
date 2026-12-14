@@ -53,15 +53,17 @@ def main() -> None:
     request = result["request"]
     plan = result["search_plan"]
     postings = result["postings"]
+    brief = result["brief"]
     print(f"Final request: {request.model_dump_json()}")
-    print(f"Search plan: {plan.model_dump_json()}")
+    print(f"Search plan: {plan.model_dump_json() if plan else 'Not searched'}")
     print(f"Retry count: {result['retry_count']}")
     print(f"Postings: {len(postings)}")
-    print(f"Relevant postings: {count_relevant_postings(postings, plan.title_variants)}")
+    title_matches = count_relevant_postings(postings, plan.title_variants) if plan else 0
+    print(f"Relevant by title filter: {title_matches}")
+    print(f"Confirmed relevant after analysis: {brief.run_notes.postings_analysed}")
     print(f"Assumptions: {json.dumps(result['assumptions'], ensure_ascii=False)}")
     print(f"Errors: {json.dumps(result['errors'], ensure_ascii=False)}")
 
-    brief = result["brief"]
     markdown = brief_to_markdown(brief)
     print()
     print(markdown, end="")
