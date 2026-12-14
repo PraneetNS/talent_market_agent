@@ -2,7 +2,7 @@
 
 ## What it does
 
-Talent Market Scout turns a hiring request into a market brief based on live Adzuna job postings. It asks for clarification when the role or location is ambiguous, then searches the agreed market and broadens the date window if coverage is thin. Google Gemini reads requests and posting text, while Python calculates the counts, pay statistics, and confidence levels. The CLI prints the brief and can save the brief and clarification answers for review.
+Talent Market Scout turns a hiring request into a market brief based on live Adzuna job postings. It asks for clarification when the role or location is ambiguous, then searches the agreed market and discloses any geographic fallback. Google Gemini reads requests and posting text, while Python calculates the counts, pay statistics, and confidence levels. The CLI prints the brief and can save the brief and clarification answers for review.
 
 [Project write-up](WRITEUP.md)
 
@@ -27,13 +27,13 @@ flowchart TD
     check_route -->|Enough, retries spent, or fatal API error| analysis[start_analysis]
     analysis --> fanout{fan_out_batches}
     fanout -->|Send per batch| batch[analyse_batch]
-    fanout -->|No title matches| merge[merge_analysis]
+    fanout -->|No title and location matches| merge[merge_analysis]
     batch -->|Reduce batch results| merge
     merge --> brief
     brief --> finish([End])
 ```
 
-The CLI initializes every field. The table lists the graph nodes that subsequently write each field.
+The CLI initializes each top-level field. The table also shows the location fields nested in the search plan and retrieved postings.
 
 | ScoutState field | Type | Why it exists | Node that writes it |
 | --- | --- | --- | --- |
@@ -43,9 +43,13 @@ The CLI initializes every field. The table lists the graph nodes that subsequent
 | `clarifying_questions` | `list[str]` | Records the questions presented in the CLI. | `check_clarity` |
 | `clarifying_answers` | `list[str]` | Carries the answers into refinement and the brief. | `clarify` |
 | `search_plan` | `SearchPlan \| None` | Stores the role variants, geography, date window, and posting target. | `plan`, `broaden` |
+| `search_plan.location_aliases` | `list[str]` | Lists spellings of the effective search location. | `plan`, `broaden` |
+| `search_plan.broader_location` | `str` | Stores the optional state or regional fallback. | `plan` |
+| `search_plan.location_widened` | `bool` | Marks when the brief covers the wider region. | `plan`, `broaden` |
 | `postings` | `list[Posting]` | Retains deduplicated results across searches. | `fetch` |
-| `retry_count` | `int` | Caps the number of search-window expansions at two. | `broaden` |
-| `enough_postings` | `bool` | Stops broadening once the title filter finds at least 30 postings. | `check_enough` |
+| `postings[].location_area` | `list[str]` | Retains Adzuna's geographic hierarchy for scope checks. | `fetch` through the Adzuna tool |
+| `retry_count` | `int` | Caps broadening at two retries. | `broaden` |
+| `enough_postings` | `bool` | Stops broadening once at least 30 postings match the title and location. | `check_enough` |
 | `batch_results` | `Annotated[list[BatchAnalysis], operator.add]` | Collects parallel batch results using a list reducer. | `analyse_batch` |
 | `merged_analysis` | `dict \| None` | Stores the combined evidence used to draft the brief. | `merge_analysis` |
 | `brief` | `MarketBrief \| None` | Gives the CLI a validated result to display and export. | `write_brief` |
@@ -91,15 +95,16 @@ The Markdown brief prints to the terminal. With `--save-dir`, the CLI creates th
 
 ## Sample runs
 
-- [Data Analyst, Bangalore](samples/01_clear_data_analyst_bangalore/) went directly to search.
-- [Engineer, Texas](samples/02_ambiguous_engineer_texas/) paused and resumed with Software Engineering and Austin as the answers.
+- [Data Analyst, Bangalore](samples/01_clear_data_analyst_bangalore/) went directly to search. Of 64 title matches, the location filter excluded none and analysis confirmed 54.
+- [Engineer, Texas](samples/02_ambiguous_engineer_texas/) paused and resumed with Software Engineering and Austin as the answers. Of 106 title matches, the location filter excluded 76 and analysis confirmed 21.
 
 These samples are snapshots of live Adzuna data from 14 December 2026, so counts and pay figures will differ on a later run.
 
 ## Key design decisions
 
 - Gemini reads requests, judges posting text, and drafts the narrative. Python computes counts, rates, salary statistics, and confidence.
-- The title filter requires all meaningful tokens from at least one title variant, ignoring seniority and common connecting words. It controls broadening and batch selection. Gemini then checks the selected posting text, so the title-filter count can differ from the confirmed count.
+- Broadening and batch selection require both a title match and a location match. A title must include all meaningful tokens from a variant. A location alias must match an area entry or appear as a whole word in the display location. Gemini then checks the remaining postings for occupational fit.
+- The first retry expands the date window from 30 to 60 days and keeps the requested location. The second expands it to 90 days, adds the plain role as a variant when needed, and uses the broader region when the plan has one. The brief identifies that wider scope.
 - Predicted pay is excluded because it comes from the data provider's estimate. Disclosed amounts are annualized. A pay band needs at least five observations.
 - Confidence follows the evidence count for each finding. High starts at 50 postings, Medium covers 15–49, and Low covers fewer than 15. Small samples are directional, even if the overall search is larger.
 - Annual salary bounds are deliberately wide sanity checks, not market estimates. Below the currency's floor, the code tests hourly annualization first, then monthly annualization. It retains the first plausible value, omits values that still fail, and reports both adjustments. See [the bounds](src/scout/analysis.py).
@@ -110,7 +115,8 @@ These samples are snapshots of live Adzuna data from 14 December 2026, so counts
 
 - Adzuna returns truncated descriptions. A skill may be absent from the returned text even when it matters to the employer, so skill shares are lower bounds.
 - The hiring outlook uses demand-side posting data. The agent does not measure candidate supply, applicant quality, or time-to-hire directly.
-- The title filter can miss unusual titles before Gemini sees them. Location matching depends on Adzuna's search, and a nationwide fallback may include markets with very different pay.
+- The title filter can miss unusual titles before Gemini sees them. Location matching depends on Adzuna's area data and the aliases Gemini produced. A nearby suburb can be excluded if neither the area nor the display name includes an alias.
+- When the fetch cap is reached, the retrieved counts are a lower bound. The agent does not measure the full market size.
 - `MemorySaver` is in-process only. If the process exits during a pause, the run is lost.
 - When Adzuna supplies no currency, the agent falls back to the search country or the user's explicit currency. It does not verify each employer's intended currency or convert between currencies.
 - The graph allows one clarification pause. If the role remains unknown, it skips searching, and if only the location remains unknown, it searches the United States nationwide and records the assumption.

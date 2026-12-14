@@ -100,6 +100,7 @@ def _normalize_posting(posting: dict) -> dict:
         title=posting["title"],
         company=(posting.get("company") or {}).get("display_name") or "",
         location=(posting.get("location") or {}).get("display_name") or "",
+        location_area=(posting.get("location") or {}).get("area") or [],
         description=posting.get("description") or "",
         salary_min=salary_min,
         salary_max=salary_max,

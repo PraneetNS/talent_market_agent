@@ -14,12 +14,15 @@ from .analysis import (
     build_facts,
     clean_annual_salary,
     confidence_for,
+    is_relevant_posting,
     is_relevant_title,
+    location_matches,
     normalize_company,
     normalize_skill,
     posting_annual_salary,
     recency_stats,
     salary_stats,
+    scope_text,
 )
 from .config import DEFAULT_COUNTRY
 from .llm import StructuredOutputError, get_llm, invoke_structured
@@ -166,7 +169,12 @@ def plan_node(state: ScoutState) -> dict:
                 "Use the requested location and its two-letter Adzuna country code, "
                 "such as in, us, gb, au, ca, de, or fr. If the location is blank, "
                 f"keep it blank and set the country code to {DEFAULT_COUNTRY}. Use "
-                "max_days_old=30 and target_postings=100."
+                "max_days_old=30 and target_postings=100. Include location_aliases for "
+                "alternate spellings of the requested place and broader_location for its "
+                "state or region. Belagavi uses [Belagavi, Belgaum] and broader Karnataka. "
+                "Austin, Texas uses [Austin] and broader Texas. Texas uses [Texas] and "
+                "an empty broader location. For a blank location, return empty aliases "
+                "and an empty broader location. Set location_widened to false."
             ),
             HumanMessage(request.model_dump_json()),
         ]
@@ -175,12 +183,28 @@ def plan_node(state: ScoutState) -> dict:
         raise ValueError("The search plan must contain two to four title variants.")
     country_code = plan.country_code.strip().lower()
     assumptions = []
-    if not request.location.strip():
+    original_location = request.location.strip()
+    aliases = [alias.strip() for alias in plan.location_aliases if alias.strip()]
+    broader_location = plan.broader_location.strip()
+    if original_location:
+        primary = original_location.split(",", 1)[0].strip()
+        if primary.casefold() not in {alias.casefold() for alias in aliases}:
+            aliases.append(primary)
+    else:
         country_code = DEFAULT_COUNTRY
-        plan = plan.model_copy(update={"location": ""})
+        aliases = []
+        broader_location = ""
         assumptions.append("No location was provided; searched all of the United States.")
     plan = plan.model_copy(
-        update={"country_code": country_code, "max_days_old": 30, "target_postings": 100}
+        update={
+            "location": original_location,
+            "location_aliases": aliases,
+            "broader_location": broader_location,
+            "location_widened": False,
+            "country_code": country_code,
+            "max_days_old": 30,
+            "target_postings": 100,
+        }
     )
     if not (request.currency or "").strip():
         currency = CURRENCY_BY_COUNTRY.get(country_code)
@@ -235,6 +259,8 @@ def fetch_node(state: ScoutState) -> dict:
                     arguments = call["args"]
                     if not plan.location:
                         arguments = {**arguments, "where": "", "country": plan.country_code}
+                    elif plan.location_widened:
+                        arguments = {**arguments, "where": plan.location}
                     result = search_jobs.invoke(arguments)
             except ValidationError:
                 result = {"error": "Adzuna search received invalid tool arguments.", "results": []}
@@ -270,6 +296,7 @@ def broaden_node(state: ScoutState) -> dict:
     request = state["request"]
     assert plan is not None and request is not None
     retry_count = state["retry_count"] + 1
+    assumptions = []
 
     if retry_count == 1:
         updates = {"max_days_old": 60}
@@ -289,16 +316,23 @@ def broaden_node(state: ScoutState) -> dict:
         }:
             updates["title_variants"] = [*plan.title_variants, plain_role]
             note += f" Added {plain_role} as a title variant."
+        if plan.broader_location:
+            broader = plan.broader_location
+            updates.update(location=broader, location_aliases=[broader], location_widened=True)
+            assumptions.append(
+                f"Too few postings found in {request.location}; widened the location to {broader}. "
+                f"Postings from other places in {broader} are included."
+            )
 
     return {
         "retry_count": retry_count,
         "search_plan": plan.model_copy(update=updates),
-        "assumptions": [note],
+        "assumptions": [note, *assumptions],
     }
 
 
 def count_relevant_postings(postings: list[Posting], title_variants: list[str]) -> int:
-    """Share one relevance rule between graph routing and the CLI summary."""
+    """Show the title-only count separately from the geographic and model checks."""
     return sum(is_relevant_title(posting.title, title_variants) for posting in postings)
 
 
@@ -306,7 +340,7 @@ def check_enough_node(state: ScoutState) -> dict:
     """Base the collection decision on postings related to the hiring role."""
     plan = state["search_plan"]
     assert plan is not None
-    relevant_count = count_relevant_postings(state["postings"], plan.title_variants)
+    relevant_count = sum(is_relevant_posting(posting, plan) for posting in state["postings"])
     enough = relevant_count >= MIN_RELEVANT_POSTINGS
     if not enough and state["retry_count"] >= 2:
         return {
@@ -433,6 +467,7 @@ def merge_analysis_node(state: ScoutState) -> dict:
     """Reconcile all batches into a single evidence base before drafting."""
     request = state["request"]
     assert request is not None
+    plan = state["search_plan"]
     batches = state["batch_results"]
     relevant_ids = {posting_id for batch in batches for posting_id in batch.relevant_ids}
     relevant = [posting for posting in state["postings"] if posting.id in relevant_ids]
@@ -444,6 +479,21 @@ def merge_analysis_node(state: ScoutState) -> dict:
         "Adzuna returns shortened job descriptions, so skill counts are lower bounds "
         "and the percentages understate true demand.",
     ]
+    if plan is not None:
+        outside = sum(
+            is_relevant_title(posting.title, plan.title_variants)
+            and not location_matches(posting, plan.location_aliases)
+            for posting in state["postings"]
+        )
+        if outside:
+            assumptions.append(
+                f"{outside} title-matched postings were outside {plan.location} and were excluded."
+            )
+        if len(state["postings"]) >= plan.target_postings:
+            assumptions.append(
+                f"The fetch cap ({plan.target_postings} postings) was reached, so counts are "
+                "a lower bound on open jobs, not the full market size."
+            )
     title_matched = sum(batch.postings_count for batch in batches)
     rejected = sum(batch.postings_count - len(batch.relevant_ids) for batch in batches)
     if rejected:
@@ -505,7 +555,7 @@ def merge_analysis_node(state: ScoutState) -> dict:
     return {"merged_analysis": merged, "assumptions": assumptions}
 
 
-def _market_summary(facts: dict[str, dict]) -> str:
+def _market_summary(facts: dict[str, dict], *, widened: bool = False) -> str:
     """Supply factual market prose when a generated summary is missing or thin."""
     volume = (facts.get("thin_evidence") or facts["volume"])["text"].rstrip(".")
     recency = facts["recency"]["text"].split(". ", 1)[0].rstrip(".")
@@ -513,7 +563,12 @@ def _market_summary(facts: dict[str, dict]) -> str:
     pay = (facts.get("salary") or facts["pay_disclosure"])["text"].split(". ", 1)[0]
     sentences = [evidence, pay.rstrip(".") + "."]
     if skill := facts.get("skill_1"):
-        sentences.append(skill["text"])
+        if widened:
+            sentences[-1] = f"{pay.rstrip('.')}, and {skill['text']}"
+        else:
+            sentences.append(skill["text"])
+    if widened:
+        sentences.insert(0, facts["scope"]["text"])
     return " ".join(sentences)
 
 
@@ -546,9 +601,11 @@ def write_brief_node(state: ScoutState) -> dict:
             reason = "Not assessed from data: no job role could be identified."
             notes = [summary]
         else:
-            location = request.location.strip() or "the United States"
+            location = (plan.location if plan else request.location).strip() or "the United States"
             ending = ", even after broadening the search." if state["retry_count"] >= 2 else "."
             summary = f"No relevant postings were found for {request.role} in {location}{ending}"
+            if plan and plan.location_widened:
+                summary = f"{scope_text(request, plan)} {summary}"
             reason = "Not assessed from data: no relevant postings were found."
             notes = []
         notes += ["The Competitive label is a neutral default when no evidence is available.", DEMAND_ONLY_NOTE]
@@ -587,7 +644,11 @@ def write_brief_node(state: ScoutState) -> dict:
                     "to three sentences about the market itself. Start with a market fact, "
                     "without introducing a brief, report, or analysis. "
                     "Describe volume and recency, pay or disclosure, and the leading skills "
-                    "if available. If thin_evidence is supplied, say findings are thin and "
+                    "if available. If the scope fact describes a widened search, the summary "
+                    "must say the results cover the wider region instead of the originally "
+                    "requested place. Call counts postings retrieved or relevant postings "
+                    "found. Never call them the number of open jobs. "
+                    "If thin_evidence is supplied, say findings are thin and "
                     "give the relevant posting count. Write four to seven distinct insights "
                     "each grounded in its fact_id. Say skills are mentioned in posting text, "
                     "never required by a percentage of employers. Choose the suggested title "
@@ -615,9 +676,12 @@ def write_brief_node(state: ScoutState) -> dict:
     allowed_numbers = _numbers(" ".join(fact["text"] for fact in facts))
     # Reuse exact fact wording for thin evidence if the draft omits that warning or the count.
     thin = facts_by_id.get("thin_evidence")
-    if (
+    if plan.location_widened:
+        summary = _market_summary(facts_by_id, widened=True)
+    elif (
         not 2 <= len(re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", summary)) <= 3
         or not _numbers(summary) <= allowed_numbers
+        or re.search(r"\bopen jobs\b", summary, re.IGNORECASE)
         or re.search(r"\b(?:this|the) (?:\w+ ){0,3}(?:brief|report)\b", summary, re.IGNORECASE)
         or not re.search(r"\b(?:dated|median age|last (?:7|14) days|past (?:7|14) days)\b",
                          summary, re.IGNORECASE)
@@ -636,7 +700,8 @@ def write_brief_node(state: ScoutState) -> dict:
         fact = facts_by_id.get(insight.fact_id)
         if fact is not None and insight.fact_id not in statements:
             statement = insight.statement.strip()
-            if (insight.fact_id.startswith("skill_") or not statement
+            if (insight.fact_id.startswith("skill_") or insight.fact_id == "scope" or not statement
+                or re.search(r"\bopen jobs\b", statement, re.IGNORECASE)
                 or not _numbers(statement) <= _numbers(fact["text"])):
                 statement = fact["text"]
             statements[insight.fact_id] = statement

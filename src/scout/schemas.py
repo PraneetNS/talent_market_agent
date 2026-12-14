@@ -46,6 +46,9 @@ class SearchPlan(BaseModel):
     country_code: str
     max_days_old: int
     target_postings: int
+    location_aliases: list[str] = Field(default_factory=list)
+    broader_location: str = ""
+    location_widened: bool = False
 
 
 class Posting(BaseModel):
@@ -56,6 +59,7 @@ class Posting(BaseModel):
     company: str
     location: str
     description: str
+    location_area: list[str] = Field(default_factory=list)
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None

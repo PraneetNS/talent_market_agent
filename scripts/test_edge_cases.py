@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from scout.analysis import clean_annual_salary, posting_annual_salary
 from scout.graph import fan_out_batches, route_after_check
-from scout.nodes import merge_analysis_node
+from scout.nodes import broaden_node, check_enough_node, merge_analysis_node
 from scout.schemas import HiringRequest, Posting, SearchPlan
 
 
@@ -21,10 +21,12 @@ if __name__ == "__main__":
         country_code="in",
         max_days_old=30,
         target_postings=100,
+        location_aliases=["Bangalore", "Bengaluru"],
     )
     posting = Posting(
         id="0", title="Data Analyst", company="Example", location="Bangalore",
         description="", salary_min=45, currency="USD", salary_period="year",
+        location_area=["India", "Karnataka", "Bangalore"],
         salary_is_predicted=False,
     )
     postings = [posting.model_copy(update={"id": str(index)}) for index in range(450)]
@@ -51,8 +53,42 @@ if __name__ == "__main__":
     assert route_after_check({**sparse, "errors": ["Adzuna job search timed out."]}) == "broaden"
     print("Fatal and sparse routing checks passed.")
 
-    empty = merge_analysis_node({"request": request, "postings": [], "batch_results": [], "retry_count": 0})
+    empty = merge_analysis_node({**state, "postings": [], "batch_results": [], "retry_count": 0})
     assert empty["merged_analysis"]["batches"] == 0
     assert empty["merged_analysis"]["relevant_count"] == 0
     assert empty["merged_analysis"]["salary_stats"]["n"] == 0
     print("Empty batch merge check passed.")
+
+    city_request = request.model_copy(update={"location": "Belagavi"})
+    city_plan = plan.model_copy(update={
+        "location": "Belagavi", "location_aliases": ["Belagavi", "Belgaum"],
+        "broader_location": "Karnataka",
+    })
+    city_state = {**state, "request": city_request, "search_plan": city_plan,
+                  "postings": postings[:40], "retry_count": 0}
+    assert check_enough_node(city_state)["enough_postings"] is False
+    assert fan_out_batches(city_state) == "merge_analysis"
+    print("Forty out-of-scope title matches do not satisfy the routing threshold.")
+
+    first = broaden_node(city_state)
+    assert first["search_plan"].max_days_old == 60
+    assert first["search_plan"].location == "Belagavi"
+    assert first["search_plan"].location_widened is False
+    second = broaden_node({**city_state, "retry_count": 1})
+    wide_plan = second["search_plan"]
+    assert wide_plan.max_days_old == 90
+    assert wide_plan.location == "Karnataka"
+    assert wide_plan.location_aliases == ["Karnataka"] and wide_plan.location_widened
+    assert check_enough_node({**city_state, "search_plan": wide_plan, "retry_count": 2})["enough_postings"]
+    no_broader = city_plan.model_copy(update={"broader_location": ""})
+    second = broaden_node({**city_state, "search_plan": no_broader, "retry_count": 1})
+    assert second["search_plan"].location == "Belagavi"
+    assert second["search_plan"].location_widened is False
+    assert len(second["assumptions"]) == 1
+    print("Location widens only on the second retry with a named broader region.")
+
+    merge_plan = city_plan.model_copy(update={"target_postings": 40})
+    merged = merge_analysis_node({**city_state, "search_plan": merge_plan, "batch_results": []})
+    assert "40 title-matched postings were outside Belagavi and were excluded." in merged["assumptions"]
+    assert any(note.startswith("The fetch cap (40 postings)") for note in merged["assumptions"])
+    print("Location exclusions and fetch-cap disclosures are based on the retrieved postings.")

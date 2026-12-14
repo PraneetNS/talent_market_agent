@@ -73,6 +73,36 @@ def is_relevant_title(title: str, title_variants: list[str]) -> bool:
     return False
 
 
+def location_matches(posting: Posting, aliases: list[str]) -> bool:
+    """Use Adzuna's hierarchy or a complete place name to keep the geographic scope."""
+    if not aliases:
+        return True
+    area = {place.strip().casefold() for place in posting.location_area}
+    display = posting.location.casefold()
+    return any(
+        alias in area or re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", display)
+        for name in aliases
+        if (alias := name.strip().casefold())
+    )
+
+
+def is_relevant_posting(posting: Posting, plan: SearchPlan) -> bool:
+    """Require both the occupation and geographic scope before analysing a posting."""
+    return is_relevant_title(posting.title, plan.title_variants) and location_matches(
+        posting, plan.location_aliases
+    )
+
+
+def scope_text(request: HiringRequest, plan: SearchPlan) -> str:
+    """Use a fixed disclosure when the evidence covers a wider region."""
+    if plan.location_widened:
+        return (
+            f"Too few postings were found in {request.location}, so the results "
+            f"cover the wider region of {plan.location}."
+        )
+    return f"The search covers {plan.location or 'the United States nationwide'}."
+
+
 def normalize_skill(raw: str) -> str:
     """Merge common aliases while retaining the spelling of unlisted skills."""
     cleaned = " ".join(raw.split())
@@ -185,6 +215,7 @@ def build_facts(merged: dict, request: HiringRequest, plan: SearchPlan) -> list[
         f"within the {plan.max_days_old}-day search window.",
         relevant,
     )
+    add("scope", scope_text(request, plan), relevant)
     if merged["retry_count"] >= 2 and relevant < MIN_RELEVANT_POSTINGS:
         add(
             "thin_evidence",

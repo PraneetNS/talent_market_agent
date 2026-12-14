@@ -5,7 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from scout.analysis import is_relevant_title, normalize_company
+from scout.analysis import is_relevant_title, location_matches, normalize_company
+from scout.schemas import Posting
 
 
 if __name__ == "__main__":
@@ -22,3 +23,17 @@ if __name__ == "__main__":
     assert normalize_company("Oracle") == normalize_company("Oracle Corporation")
     assert normalize_company("Capital One") != normalize_company("Capital One Financial")
     print("Employer normalization checks passed.")
+    posting = Posting(
+        id="0", title="Data Analyst", company="Example", location="Central district",
+        location_area=["India", "Karnataka", "Bangalore"], description="",
+        salary_is_predicted=False,
+    )
+    assert location_matches(posting, ["Bangalore", "Bengaluru"])
+    assert not location_matches(posting, ["Belagavi", "Belgaum"])
+    assert location_matches(posting, ["karnataka"])
+    assert location_matches(posting, [])
+    display_only = posting.model_copy(update={"location_area": [], "location": "Bangalore Road, Pune"})
+    assert location_matches(display_only, ["Bangalore"])
+    embedded_name = display_only.model_copy(update={"location": "Bangalorean Road, Pune"})
+    assert not location_matches(embedded_name, ["Bangalore"])
+    print("Location hierarchy, aliases, whole words, and blank scope checks passed.")

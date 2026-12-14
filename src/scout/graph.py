@@ -9,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Send
 
-from .analysis import is_relevant_title
+from .analysis import is_relevant_posting
 from .nodes import (
     analyse_batch_node,
     broaden_node,
@@ -54,12 +54,12 @@ def route_after_refine(state: ScoutState) -> Literal["plan", "write_brief"]:
 
 
 def fan_out_batches(state: ScoutState) -> list[Send] | Literal["merge_analysis"]:
-    """Send only title-matched postings and skip extraction for an empty sample."""
+    """Send postings that match the title and location to extraction."""
     plan = state["search_plan"]
     assert plan is not None
     postings = [
         posting for posting in state["postings"]
-        if is_relevant_title(posting.title, plan.title_variants)
+        if is_relevant_posting(posting, plan)
     ]
     if not postings:
         return "merge_analysis"
