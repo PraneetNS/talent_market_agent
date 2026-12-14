@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from scout.graph import build_graph
 from scout.nodes import count_relevant_postings
+from scout.render import brief_to_markdown
 from scout.state import ScoutState
 
 
@@ -21,6 +22,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Collect talent market postings.")
     parser.add_argument("hiring_request", help="Role and location to search for.")
     parser.add_argument("--thread-id", default=str(uuid4()))
+    parser.add_argument("--save-dir", type=Path, help="Save the brief and clarification answers here.")
     args = parser.parse_args()
 
     initial_state: ScoutState = {
@@ -58,6 +60,19 @@ def main() -> None:
     print(f"Relevant postings: {count_relevant_postings(postings, plan.title_variants)}")
     print(f"Assumptions: {json.dumps(result['assumptions'], ensure_ascii=False)}")
     print(f"Errors: {json.dumps(result['errors'], ensure_ascii=False)}")
+
+    brief = result["brief"]
+    markdown = brief_to_markdown(brief)
+    print()
+    print(markdown, end="")
+    if args.save_dir is not None:
+        args.save_dir.mkdir(parents=True, exist_ok=True)
+        (args.save_dir / "brief.json").write_text(brief.model_dump_json(indent=2), encoding="utf-8")
+        (args.save_dir / "brief.md").write_text(markdown, encoding="utf-8")
+        qa = {"questions": result["clarifying_questions"], "answers": result["clarifying_answers"]}
+        (args.save_dir / "qa.json").write_text(
+            json.dumps(qa, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
 
 if __name__ == "__main__":

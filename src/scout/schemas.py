@@ -65,6 +65,20 @@ class Posting(BaseModel):
     url: str | None = None
 
 
+class PostingExtraction(BaseModel):
+    """Tie each model judgment to a posting Python can independently identify."""
+
+    posting_id: str
+    is_relevant: bool
+    skills: list[str]
+
+
+class BatchExtraction(BaseModel):
+    """Group posting judgments without outsourcing any arithmetic to the model."""
+
+    extractions: list[PostingExtraction]
+
+
 class BatchAnalysis(BaseModel):
     """Keep counts and comparable salary observations available for merging."""
 
@@ -77,6 +91,7 @@ class BatchAnalysis(BaseModel):
         description="Salary observations normalized to one currency and an annual period."
     )
     postings_with_salary: int
+    relevant_ids: list[str] = Field(default_factory=list)
 
 
 class Insight(BaseModel):
@@ -100,6 +115,23 @@ class HiringOutlook(BaseModel):
 
     label: Literal["Favourable", "Competitive", "Hard to fill"]
     reason: str = Field(description="A one-line reason for the outlook.")
+
+
+class InsightDraft(BaseModel):
+    """Let Python attach the evidence and confidence for each written insight."""
+
+    fact_id: str
+    statement: str
+
+
+class BriefDraft(BaseModel):
+    """Keep generated wording separate from the measured counts and pay band."""
+
+    summary: str
+    insights: list[InsightDraft]
+    suggested_title: str
+    top_skills: list[str]
+    hiring_outlook: HiringOutlook
 
 
 class RunNotes(BaseModel):

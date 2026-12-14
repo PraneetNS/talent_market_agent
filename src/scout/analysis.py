@@ -1,0 +1,180 @@
+"""Keep evidence calculations reproducible from the collected postings."""
+
+# The LLM understands language (skills, relevance, and writing). Python counts and
+# calculates every median, percentage, and other number in the brief from real postings.
+
+import re
+import statistics
+from datetime import UTC, datetime
+from typing import Literal
+
+from .schemas import HiringRequest, Posting, SearchPlan
+
+TITLE_IGNORED_TOKENS = {
+    "senior", "sr", "junior", "jr", "lead", "principal", "staff", "associate",
+    "intern", "trainee", "i", "ii", "iii", "and", "of", "the", "for",
+}
+
+SKILL_ALIASES = {
+    "postgres": "PostgreSQL",
+    "postgresql": "PostgreSQL",
+    "postgres sql": "PostgreSQL",
+    "js": "JavaScript",
+    "javascript": "JavaScript",
+    "ms excel": "Excel",
+    "microsoft excel": "Excel",
+    "excel": "Excel",
+    "powerbi": "Power BI",
+    "power bi": "Power BI",
+    "mssql": "SQL Server",
+    "sql server": "SQL Server",
+    "k8s": "Kubernetes",
+    "kubernetes": "Kubernetes",
+    "ts": "TypeScript",
+    "typescript": "TypeScript",
+    "nodejs": "Node.js",
+    "node.js": "Node.js",
+}
+
+MIN_SALARY_SAMPLE = 5
+# Under 15 postings is directional only. At least 50 is stable enough to share
+# with a client, so confidence follows the number of postings behind each fact.
+HIGH_CONFIDENCE_MIN = 50
+MEDIUM_CONFIDENCE_MIN = 15
+
+
+def is_relevant_title(title: str, title_variants: list[str]) -> bool:
+    """Require the full role vocabulary so shared fragments do not inflate coverage."""
+    title_tokens = set(re.findall(r"[a-z0-9+#]+", title.lower()))
+    for variant in title_variants:
+        required = set(re.findall(r"[a-z0-9+#]+", variant.lower())) - TITLE_IGNORED_TOKENS
+        if required and required <= title_tokens:
+            return True
+    return False
+
+
+def normalize_skill(raw: str) -> str:
+    """Merge common aliases while retaining the spelling of unlisted skills."""
+    cleaned = " ".join(raw.split())
+    return SKILL_ALIASES.get(cleaned.casefold(), cleaned)
+
+
+def annualize(value: float, period: Literal["year", "month", "hour"]) -> float:
+    """Put disclosed pay on one time basis without changing its currency."""
+    return value * {"year": 1, "month": 12, "hour": 2080}[period]
+
+
+def posting_annual_salary(posting: Posting) -> float | None:
+    """Use employer-disclosed pay with a known period to estimate each midpoint."""
+    if posting.salary_is_predicted or posting.salary_period is None:
+        return None
+    amounts = [amount for amount in (posting.salary_min, posting.salary_max) if amount is not None]
+    if not amounts:
+        return None
+    return annualize(statistics.mean(amounts), posting.salary_period)
+
+
+def salary_stats(values: list[float]) -> dict:
+    """Avoid reporting pay percentiles from a very small sample."""
+    result = {"n": len(values), "median": None, "p25": None, "p75": None}
+    if len(values) >= MIN_SALARY_SAMPLE:
+        p25, _, p75 = statistics.quantiles(values, n=4, method="inclusive")
+        result.update(median=statistics.median(values), p25=p25, p75=p75)
+    return result
+
+
+def recency_stats(postings: list[Posting]) -> dict:
+    """Measure recency against dated postings and report missing or invalid dates."""
+    now = datetime.now(UTC)
+    ages = []
+    ignored = 0
+    for posting in postings:
+        try:
+            created = datetime.fromisoformat(posting.created or "")
+        except ValueError:
+            ignored += 1
+            continue
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=UTC)
+        ages.append(max(0.0, (now - created).total_seconds() / 86400))
+    return {
+        "share_last_7_days": sum(age <= 7 for age in ages) / len(ages) if ages else None,
+        "share_last_14_days": sum(age <= 14 for age in ages) / len(ages) if ages else None,
+        "median_age_days": statistics.median(ages) if ages else None,
+        "ignored": ignored,
+    }
+
+
+def confidence_for(n: int) -> Literal["High", "Medium", "Low"]:
+    """Apply one evidence threshold to every published finding."""
+    if n >= HIGH_CONFIDENCE_MIN:
+        return "High"
+    if n >= MEDIUM_CONFIDENCE_MIN:
+        return "Medium"
+    return "Low"
+
+
+def build_facts(merged: dict, request: HiringRequest, plan: SearchPlan) -> list[dict]:
+    """Provide the brief writer with statements whose numbers Python computed."""
+    relevant = merged["relevant_count"]
+    fetched = merged["total_fetched"]
+    recency = merged["recency_stats"]
+    employers = list(merged["top_employers"].items())[:5]
+    salary = merged["salary_stats"]
+    currency = merged.get("salary_currency") or request.currency or "currency unspecified"
+    facts = []
+
+    def add(fact_id: str, text: str, count: int) -> None:
+        """Attach the evidence size and confidence before the model sees the fact."""
+        facts.append(
+            {"id": fact_id, "text": text, "postings_behind": count, "confidence": confidence_for(count)}
+        )
+
+    add(
+        "volume",
+        f"Found {relevant:,} relevant postings out of {fetched:,} fetched "
+        f"within the {plan.max_days_old}-day search window.",
+        relevant,
+    )
+    if recency["median_age_days"] is None:
+        recency_text = f"No relevant postings had a usable date ({recency['ignored']:,} ignored)."
+    else:
+        recency_text = (
+            f"Of dated relevant postings, {recency['share_last_7_days']:.0%} were from "
+            f"the last 7 days and {recency['share_last_14_days']:.0%} from the last 14 days. "
+            f"Median age was {recency['median_age_days']:.1f} days "
+            f"({recency['ignored']:,} missing or invalid dates ignored)."
+        )
+    add("recency", recency_text, relevant)
+
+    employer_text = ", ".join(f"{name} ({count:,})" for name, count in employers)
+    add(
+        "employers",
+        f"Employers with the most postings: {employer_text}." if employers
+        else "No employers were identified among the relevant postings.",
+        sum(count for _, count in employers),
+    )
+    if salary["n"] >= MIN_SALARY_SAMPLE:
+        add(
+            "salary",
+            f"Median disclosed annual pay was {currency} {salary['median']:,.0f}. "
+            f"The middle 50% was {currency} {salary['p25']:,.0f} to {salary['p75']:,.0f} "
+            f"across {salary['n']:,} salaries.",
+            salary["n"],
+        )
+    if relevant:
+        disclosure_text = (
+            f"{merged['pay_disclosure_share']:.0%} of relevant postings disclosed pay "
+            f"({merged['postings_with_salary']:,} of {relevant:,})."
+        )
+    else:
+        disclosure_text = "No relevant postings were available to measure pay disclosure."
+    add("pay_disclosure", disclosure_text, relevant)
+    for index, (skill, count) in enumerate(list(merged["top_skills"].items())[:8], start=1):
+        percent = count / relevant if relevant else 0
+        add(
+            f"skill_{index}",
+            f"{skill} appears in {count:,} of {relevant:,} relevant postings ({percent:.0%}).",
+            count,
+        )
+    return facts
