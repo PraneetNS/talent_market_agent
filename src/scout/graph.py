@@ -71,6 +71,7 @@ def fan_out_batches(state: ScoutState) -> list[Send] | Literal["merge_analysis"]
                 "batch_index": index,
                 "postings": postings[start : start + chunk_size],
                 "request": state["request"],
+                "title_variants": plan.title_variants,
             },
         )
         for index, start in enumerate(range(0, len(postings), chunk_size), start=1)

@@ -94,6 +94,8 @@ The Markdown brief prints to the terminal. With `--save-dir`, the CLI creates th
 - [Data Analyst, Bangalore](samples/01_clear_data_analyst_bangalore/) went directly to search.
 - [Engineer, Texas](samples/02_ambiguous_engineer_texas/) paused and resumed with Software Engineering and Austin as the answers.
 
+These samples are snapshots of live Adzuna data from 14 December 2026, so counts and pay figures will differ on a later run.
+
 ## Key design decisions
 
 - Gemini reads requests, judges posting text, and drafts the narrative. Python computes counts, rates, salary statistics, and confidence.

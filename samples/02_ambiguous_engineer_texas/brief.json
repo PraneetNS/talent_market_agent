@@ -1,69 +1,65 @@
 {
-  "summary": "Found 59 relevant postings out of 94 fetched within the 30-day search window, with 59% from the last 7 days and 81% from the last 14 days. Median disclosed annual pay was USD 169,050, and pay was disclosed in 14% of relevant postings. Leading skills mentioned in posting text include C++, Linux, and Python.",
+  "summary": "Found 100 relevant postings out of 117 fetched within the 30-day search window, and of dated relevant postings, 50% were from the last 7 days and 74% from the last 14 days. Median disclosed annual pay was USD 169,050. C++ is mentioned in the text of 6 of 100 relevant postings (6%).",
   "insights": [
     {
-      "statement": "Found 59 relevant postings out of 94 fetched within the 30-day search window.",
+      "statement": "Found 100 relevant postings out of 117 fetched within the 30-day search window.",
       "confidence": "High",
-      "postings_behind": 59
+      "postings_behind": 100
     },
     {
-      "statement": "Of dated relevant postings, 59% were from the last 7 days and 81% from the last 14 days.",
+      "statement": "Of dated relevant postings, 50% were from the last 7 days and 74% from the last 14 days.",
       "confidence": "High",
-      "postings_behind": 59
+      "postings_behind": 100
     },
     {
-      "statement": "There were 31 distinct employers, and the top five accounted for 51% of relevant postings.",
+      "statement": "There were 49 distinct employers, and the top five accounted for 45% of relevant postings.",
       "confidence": "High",
-      "postings_behind": 59
+      "postings_behind": 100
     },
     {
-      "statement": "14% of relevant postings disclosed pay.",
+      "statement": "16% of relevant postings disclosed pay.",
       "confidence": "High",
-      "postings_behind": 59
+      "postings_behind": 100
     },
     {
-      "statement": "Median disclosed annual pay was USD 169,050, with the middle 50% ranging from USD 148,500 to 191,000.",
-      "confidence": "Low",
-      "postings_behind": 8
-    },
-    {
-      "statement": "C++ is mentioned in the text of 6 of 59 relevant postings (10%).",
-      "confidence": "Low",
-      "postings_behind": 6
+      "statement": "Median disclosed annual pay was USD 169,050.",
+      "confidence": "Medium",
+      "postings_behind": 16
     }
   ],
   "recommendations": {
     "suggested_title": "Software Engineer",
-    "salary_band": "USD 148,500 - 191,000 per year (Low confidence: middle 50% of 8 disclosed salaries)",
+    "salary_band": "USD 146,250 - 190,438 per year (Medium confidence: middle 50% of 16 disclosed salaries)",
     "top_skills": [
       "C++",
+      "Java",
       "Linux",
       "Python",
-      "Java",
-      "TypeScript",
-      "Rust"
+      ".NET",
+      "Red Hat"
     ]
   },
   "hiring_outlook": {
     "label": "Competitive",
-    "reason": "Demand-side signals show 59 relevant postings across 31 distinct employers, suggesting pay and ad quality matter."
+    "reason": "Demand-side signals show 100 relevant postings across 49 distinct employers, suggesting pay and ad quality matter."
   },
   "run_notes": {
     "questions_asked": [
-      "What type of engineering role are you looking for, such as software, civil, or mechanical?",
+      "What type of engineer are you looking for, such as software, civil, or mechanical?",
       "Which city or region in Texas would you like to search in?"
     ],
     "answers_given": [
       "Software Engineering",
       "Austin"
     ],
-    "postings_analysed": 59,
+    "postings_analysed": 100,
     "assumptions": [
-      "User specified engineering discipline Software Engineering; assumed Software Engineer",
+      "User specified discipline Software Engineering; assumed Software Engineer.",
+      "User specified Austin for location within Texas; assumed Austin, Texas.",
       "Currency assumed to be USD based on location",
       "Work mode was not specified and was ignored in the search.",
       "Seniority was not specified and was ignored in the search.",
-      "Salary statistics use only disclosed salaries (8 of 59 relevant postings); Adzuna-predicted salaries are excluded.",
+      "Salary statistics use only disclosed salaries (16 of 100 relevant postings); Adzuna-predicted salaries are excluded.",
       "Adzuna returns shortened job descriptions, so skill counts are lower bounds and the percentages understate true demand.",
       "Hiring outlook is inferred from demand-side posting data only; candidate supply was not measured."
     ]

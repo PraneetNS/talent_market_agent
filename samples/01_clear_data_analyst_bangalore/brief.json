@@ -1,35 +1,35 @@
 {
-  "summary": "Found 57 relevant postings out of 147 fetched within the 30-day search window. Of dated relevant postings, 37% were from the last 7 days and 70% from the last 14 days. Pay was disclosed in 7% of relevant postings, while leading skills like SQL and Python are mentioned in posting text.",
+  "summary": "Found 48 relevant postings out of 63 fetched within the 30-day search window, with 40% of dated relevant postings from the last 7 days and 77% from the last 14 days. Pay was disclosed in 8% of relevant postings. Leading skills mentioned in posting text include SQL, Power BI, Python, and Business Intelligence.",
   "insights": [
     {
-      "statement": "Found 57 relevant postings out of 147 fetched within the 30-day search window.",
-      "confidence": "High",
-      "postings_behind": 57
+      "statement": "There were 48 relevant postings found out of 63 fetched within the 30-day search window.",
+      "confidence": "Medium",
+      "postings_behind": 48
     },
     {
-      "statement": "Of dated relevant postings, 37% were from the last 7 days and 70% from the last 14 days with a median age of 10.0 days.",
-      "confidence": "High",
-      "postings_behind": 57
+      "statement": "Of dated relevant postings, 40% were from the last 7 days and 77% from the last 14 days, with a median age of 9.7 days.",
+      "confidence": "Medium",
+      "postings_behind": 48
     },
     {
-      "statement": "There were 47 distinct employers, and the top five accounted for 21% of relevant postings.",
-      "confidence": "High",
-      "postings_behind": 57
-    },
-    {
-      "statement": "7% of relevant postings disclosed pay, which amounts to 4 of 57.",
-      "confidence": "High",
-      "postings_behind": 57
-    },
-    {
-      "statement": "SQL is mentioned in the text of 6 of 57 relevant postings (11%).",
+      "statement": "Employers with the most postings include TE Connectivity, Smiths Detection, Target, Eurofins GSC IT DC, and Euromonitor.",
       "confidence": "Low",
-      "postings_behind": 6
+      "postings_behind": 11
     },
     {
-      "statement": "Python is mentioned in the text of 3 of 57 relevant postings (5%).",
+      "statement": "There were 42 distinct employers, and many employers are shown by the 42 distinct employers accounting for relevant postings where the top five accounted for 23%.",
+      "confidence": "Medium",
+      "postings_behind": 48
+    },
+    {
+      "statement": "Only 8% of relevant postings disclosed pay, which amounts to 4 out of 48.",
+      "confidence": "Medium",
+      "postings_behind": 48
+    },
+    {
+      "statement": "SQL is mentioned in the text of 4 of 48 relevant postings (8%).",
       "confidence": "Low",
-      "postings_behind": 3
+      "postings_behind": 4
     }
   ],
   "recommendations": {
@@ -37,27 +37,26 @@
     "salary_band": "Not enough disclosed salaries for a reliable band (4 found)",
     "top_skills": [
       "SQL",
-      "Python",
       "Power BI",
-      "PySpark",
-      "DAX",
-      "Power Query"
+      "Python",
+      "Business Intelligence"
     ]
   },
   "hiring_outlook": {
     "label": "Competitive",
-    "reason": "Demand-side signals show 57 relevant postings across 47 distinct employers, suggesting pay and ad quality matter."
+    "reason": "Demand-side signals show 48 relevant postings across 42 distinct employers, suggesting pay and ad quality matter."
   },
   "run_notes": {
     "questions_asked": [],
     "answers_given": [],
-    "postings_analysed": 57,
+    "postings_analysed": 48,
     "assumptions": [
       "Currency assumed to be INR based on location",
       "Work mode was not specified and was ignored in the search.",
       "Seniority was not specified and was ignored in the search.",
-      "Salary statistics use only disclosed salaries (4 of 57 relevant postings); Adzuna-predicted salaries are excluded.",
+      "Salary statistics use only disclosed salaries (4 of 48 relevant postings); Adzuna-predicted salaries are excluded.",
       "Adzuna returns shortened job descriptions, so skill counts are lower bounds and the percentages understate true demand.",
+      "4 of 52 title-matched postings were rejected as a different role.",
       "Hiring outlook is inferred from demand-side posting data only; candidate supply was not measured."
     ]
   }
