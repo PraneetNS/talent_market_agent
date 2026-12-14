@@ -15,6 +15,13 @@ class HiringRequest(BaseModel):
     currency: str | None = None
 
 
+class RefinedRequest(BaseModel):
+    """Keep interpretations of vague answers visible alongside the updated request."""
+
+    request: HiringRequest
+    assumptions: list[str]
+
+
 class ClarityCheck(BaseModel):
     """Keep clarification focused on the decisions that affect the search."""
 
