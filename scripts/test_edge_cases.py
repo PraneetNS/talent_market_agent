@@ -11,11 +11,11 @@ from langgraph.types import Command, Send
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from scout.analysis import clean_annual_salary, posting_annual_salary
+from scout.analysis import clean_annual_salary, fx_rate, posting_annual_salary
 from scout.graph import build_graph, fan_out_batches, route_after_check
 from scout.llm import StructuredOutputError, invoke_structured
 from scout.nodes import approve_plan_node, broaden_node, check_enough_node, merge_analysis_node
-from scout.schemas import HiringRequest, Posting, SearchPlan
+from scout.schemas import BatchAnalysis, HiringRequest, Posting, SearchPlan
 from scout.state import ScoutState
 
 
@@ -233,3 +233,54 @@ if __name__ == "__main__":
         assert invoke_structured(HiringRequest, messages, retries=0) == request
     assert models == [None] * 4 + ["fallback-model"]
     print("Persistent rate limits switch once to the fallback model.")
+
+    from scout.memory import load_currency, resolve_report_currency, save_currency
+
+    assert resolve_report_currency(" eur ", "USD", "INR") == ("EUR", "Saved your currency preference: EUR")
+    assert resolve_report_currency(None, "USD", "INR") == ("USD", "Currency taken from your saved preference: USD.")
+    assert resolve_report_currency(None, None, "INR")[0] == "INR"
+    save_location(store, "tester", "Pune")
+    save_currency(store, "tester", "EUR")
+    assert load_location(store, "tester") == "Pune" and load_currency(store, "tester") == "EUR"
+    clear_preferences(store, "tester")
+    assert not load_location(store, "tester") and not load_currency(store, "tester")
+    print("Reporting currency uses stated, saved, then local values. Clearing removes both preferences.")
+
+    salary_postings = [
+        posting.model_copy(update={"id": str(i), "salary_min": pay})
+        for i, pay in enumerate((45, 40_000, 50_000, 60_000, 70_000, 9_000_000))
+    ]
+    batch = BatchAnalysis(
+        postings_count=6, skill_counts={}, top_employers={}, salaries_annual=[],
+        postings_with_salary=6, relevant_ids=[item.id for item in salary_postings],
+    )
+    fx_state = {
+        **state, "request": request.model_copy(update={"currency": "EUR"}),
+        "search_plan": plan.model_copy(update={"country_code": "us"}),
+        "postings": salary_postings, "batch_results": [batch], "retry_count": 0,
+    }
+    with patch("scout.nodes.fx_rate", return_value=(0.5, "2026-12-11")) as rate:
+        converted = merge_analysis_node(fx_state)
+        rate.assert_called_once_with("USD", "EUR")
+    assert converted["merged_analysis"]["salary_currency"] == "EUR"
+    assert converted["merged_analysis"]["salary_stats"] == {
+        "n": 5, "median": 30_000, "p25": 25_000, "p75": 35_000,
+    }
+    assert any("1 disclosed salary was interpreted" in note for note in converted["assumptions"])
+    assert any("1 implausible disclosed salary was excluded" in note for note in converted["assumptions"])
+    assert any("1 USD = 0.5 EUR" in note for note in converted["assumptions"])
+    print("USD salary plausibility runs before FX conversion, and converted statistics preserve the count.")
+
+    with patch("scout.nodes.fx_rate", return_value=None):
+        unavailable = merge_analysis_node(fx_state)
+    assert unavailable["merged_analysis"]["salary_currency"] == "USD"
+    assert unavailable["merged_analysis"]["salary_stats"]["median"] == 60_000
+    assert "Could not convert salaries to EUR (exchange-rate lookup failed); figures are shown in USD." in unavailable["assumptions"]
+    with patch("scout.nodes.fx_rate") as rate:
+        same = merge_analysis_node({**fx_state, "request": request.model_copy(update={"currency": "USD"})})
+        rate.assert_not_called()
+    assert same["merged_analysis"]["salary_stats"] == unavailable["merged_analysis"]["salary_stats"]
+    with patch("scout.analysis.httpx.get") as get:
+        assert fx_rate("usd", "USD") == (1.0, "")
+        get.assert_not_called()
+    print("FX lookup failure preserves USD, and same-currency figures make no rate request.")

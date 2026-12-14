@@ -12,11 +12,13 @@ from langgraph.types import interrupt
 from pydantic import ValidationError
 
 from .analysis import (
+    COUNTRY_CURRENCY,
     MIN_RELEVANT_POSTINGS,
     build_facts,
     clean_annual_salary,
     confidence_for,
     derive_metro_parents,
+    fx_rate,
     is_relevant_posting,
     is_relevant_title,
     location_matches,
@@ -53,16 +55,6 @@ DEMAND_ONLY_NOTE = (
     "Hiring outlook is inferred from demand-side posting data only; "
     "candidate supply was not measured."
 )
-
-CURRENCY_BY_COUNTRY = {
-    "in": "INR",
-    "us": "USD",
-    "gb": "GBP",
-    "au": "AUD",
-    "ca": "CAD",
-    "de": "EUR",
-    "fr": "EUR",
-}
 
 
 def intake_node(state: ScoutState, config: RunnableConfig, *, store: BaseStore | None = None) -> dict:
@@ -221,7 +213,7 @@ def plan_node(state: ScoutState, config: RunnableConfig, *, store: BaseStore | N
     user_id = config.get("configurable", {}).get("user_id")
     stated = (request.currency or "").strip()
     saved = load_currency(store, user_id)
-    currency, currency_note = resolve_report_currency(stated, saved, CURRENCY_BY_COUNTRY.get(country_code))
+    currency, currency_note = resolve_report_currency(stated, saved, COUNTRY_CURRENCY.get(country_code))
     if stated and store is not None and user_id:
         save_currency(store, user_id, stated)
     elif stated:
@@ -344,8 +336,8 @@ def fetch_node(state: ScoutState) -> dict:
             else:
                 for raw_posting in result:
                     posting = Posting.model_validate(raw_posting)
-                    if posting.currency is None:
-                        posting = posting.model_copy(update={"currency": request.currency})
+                    if not (posting.currency or "").strip():
+                        posting = posting.model_copy(update={"currency": COUNTRY_CURRENCY.get(plan.country_code)})
                     postings.append(posting)
                 # Pagination needs the result count. The posting text stays in graph state.
                 feedback = {"results_count": len(result)}
@@ -523,8 +515,7 @@ def analyse_batch_node(payload: dict) -> dict:
         salary = posting_annual_salary(posting)
         if salary is not None:
             disclosed_count += 1
-            if not request.currency or (posting.currency or request.currency).upper() == request.currency.upper():
-                salaries.append(salary)
+            salaries.append(salary)
 
     result = BatchAnalysis(
         postings_count=len(postings),
@@ -545,8 +536,13 @@ def merge_analysis_node(state: ScoutState) -> dict:
     batches = state["batch_results"]
     relevant_ids = {posting_id for batch in batches for posting_id in batch.relevant_ids}
     relevant = [posting for posting in state["postings"] if posting.id in relevant_ids]
-    salaries = [salary for batch in batches for salary in batch.salaries_annual]
-    disclosed = sum(batch.postings_with_salary for batch in batches)
+    local_currency = COUNTRY_CURRENCY.get(plan.country_code) if plan else None
+    observations = [
+        (salary, (posting.currency or "").strip().upper() or local_currency)
+        for posting in relevant
+        if (salary := posting_annual_salary(posting)) is not None
+    ]
+    disclosed = len(observations)
     assumptions = [
         f"Salary statistics use only disclosed salaries ({disclosed} of {len(relevant)} "
         "relevant postings); Adzuna-predicted salaries are excluded.",
@@ -588,18 +584,16 @@ def merge_analysis_node(state: ScoutState) -> dict:
         assumptions.append(f"{rejected} of {title_matched} title-matched postings were rejected as a different role.")
     if any(error.startswith("Batch ") for error in state.get("errors", [])):
         assumptions.append("Batches with extraction errors retain title matches without Gemini confirmation.")
-    currency = request.currency
-    if not currency and salaries:
-        currencies = {
-            (posting.currency or "").upper()
-            for posting in relevant
-            if posting_annual_salary(posting) is not None
-        }
-        if len(currencies) == 1:
-            currency = next(iter(currencies)) or None
-        else:
-            salaries = []
-            assumptions.append("Salary band omitted because disclosed pay had mixed or unknown currencies.")
+    currencies = {currency for _, currency in observations}
+    if local_currency in currencies:
+        currency = local_currency
+    elif len(currencies) == 1:
+        currency = next(iter(currencies))
+    else:
+        currency = None
+    salaries = [salary for salary, source in observations if currency and source == currency]
+    if disclosed and not currency:
+        assumptions.append("Salary band omitted because disclosed pay had mixed or unknown currencies.")
     if currency and len(salaries) < disclosed:
         assumptions.append(f"The pay band uses only salaries in {currency}.")
 
@@ -619,6 +613,26 @@ def merge_analysis_node(state: ScoutState) -> dict:
         subject = "salary was" if excluded == 1 else "salaries were"
         assumptions.append(f"{excluded} implausible disclosed {subject} excluded from the pay band.")
 
+    stats = salary_stats(clean_salaries)
+    reporting = (request.currency or "").strip().upper()
+    if currency and reporting and reporting != currency and clean_salaries:
+        exchange = fx_rate(currency, reporting)
+        if exchange is None:
+            assumptions.append(
+                f"Could not convert salaries to {reporting} (exchange-rate lookup failed); "
+                f"figures are shown in {currency}."
+            )
+        else:
+            rate, date = exchange
+            for metric in ("median", "p25", "p75"):
+                if stats[metric] is not None:
+                    stats[metric] *= rate
+            assumptions.append(
+                f"Salaries converted from {currency} to {reporting} at "
+                f"1 {currency} = {rate:g} {reporting} (rate dated {date}, Frankfurter/ECB)"
+            )
+            currency = reporting
+
     employers = _rank_names(
         (item for batch in batches for item in batch.top_employers.items()),
         merge_key=normalize_company,
@@ -635,7 +649,7 @@ def merge_analysis_node(state: ScoutState) -> dict:
         "top_five_employer_share": top_employer_postings / len(relevant) if relevant else 0.0,
         "top_titles": _rank_names(((posting.title, 1) for posting in relevant), 5),
         "salary_currency": currency,
-        "salary_stats": salary_stats(clean_salaries),
+        "salary_stats": stats,
         "postings_with_salary": disclosed,
         "pay_disclosure_share": disclosed / len(relevant) if relevant else 0.0,
         "recency_stats": recency_stats(relevant),

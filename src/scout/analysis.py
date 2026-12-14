@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from math import isfinite
 from typing import Literal
 
+import httpx
+
 from .schemas import HiringRequest, Posting, SearchPlan
 
 TITLE_IGNORED_TOKENS = {
@@ -50,6 +52,33 @@ SKILL_ALIASES = {
 MIN_SALARY_SAMPLE = 5
 # Require a baseline of 30 relevant titles before proceeding without broadening.
 MIN_RELEVANT_POSTINGS = 30
+
+COUNTRY_CURRENCY = {
+    "in": "INR", "us": "USD", "gb": "GBP", "au": "AUD",
+    "ca": "CAD", "de": "EUR", "fr": "EUR",
+}
+
+
+def fx_rate(from_cur: str, to_cur: str) -> tuple[float, str] | None:
+    """Try both Frankfurter endpoints before keeping the source currency."""
+    source, target = from_cur.upper(), to_cur.upper()
+    if source == target:
+        return 1.0, ""
+    for url, params in (
+        ("https://api.frankfurter.dev/v1/latest", {"base": source, "symbols": target}),
+        ("https://api.frankfurter.app/latest", {"from": source, "to": target}),
+    ):
+        try:
+            response = httpx.get(url, params=params, timeout=10)
+            response.raise_for_status()
+            data = response.json()
+            rate = float(data["rates"][target])
+            date = data["date"]
+            if isfinite(rate) and rate > 0 and isinstance(date, str) and date:
+                return rate, date
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            continue
+    return None
 
 # Deliberately wide sanity bounds for annual pay, not market claims.
 PLAUSIBLE_ANNUAL = {
@@ -237,7 +266,7 @@ def build_facts(merged: dict, request: HiringRequest, plan: SearchPlan) -> list[
     recency = merged["recency_stats"]
     employers = list(merged["top_employers"].items())[:5]
     salary = merged["salary_stats"]
-    currency = merged.get("salary_currency") or request.currency or "currency unspecified"
+    currency = merged["salary_currency"] or "currency unspecified"
     facts = []
 
     def add(fact_id: str, text: str, count: int) -> None:
