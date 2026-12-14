@@ -1,0 +1,71 @@
+{
+  "summary": "Found 59 relevant postings out of 94 fetched within the 30-day search window, with 59% from the last 7 days and 81% from the last 14 days. Median disclosed annual pay was USD 169,050, and pay was disclosed in 14% of relevant postings. Leading skills mentioned in posting text include C++, Linux, and Python.",
+  "insights": [
+    {
+      "statement": "Found 59 relevant postings out of 94 fetched within the 30-day search window.",
+      "confidence": "High",
+      "postings_behind": 59
+    },
+    {
+      "statement": "Of dated relevant postings, 59% were from the last 7 days and 81% from the last 14 days.",
+      "confidence": "High",
+      "postings_behind": 59
+    },
+    {
+      "statement": "There were 31 distinct employers, and the top five accounted for 51% of relevant postings.",
+      "confidence": "High",
+      "postings_behind": 59
+    },
+    {
+      "statement": "14% of relevant postings disclosed pay.",
+      "confidence": "High",
+      "postings_behind": 59
+    },
+    {
+      "statement": "Median disclosed annual pay was USD 169,050, with the middle 50% ranging from USD 148,500 to 191,000.",
+      "confidence": "Low",
+      "postings_behind": 8
+    },
+    {
+      "statement": "C++ is mentioned in the text of 6 of 59 relevant postings (10%).",
+      "confidence": "Low",
+      "postings_behind": 6
+    }
+  ],
+  "recommendations": {
+    "suggested_title": "Software Engineer",
+    "salary_band": "USD 148,500 - 191,000 per year (Low confidence: middle 50% of 8 disclosed salaries)",
+    "top_skills": [
+      "C++",
+      "Linux",
+      "Python",
+      "Java",
+      "TypeScript",
+      "Rust"
+    ]
+  },
+  "hiring_outlook": {
+    "label": "Competitive",
+    "reason": "Demand-side signals show 59 relevant postings across 31 distinct employers, suggesting pay and ad quality matter."
+  },
+  "run_notes": {
+    "questions_asked": [
+      "What type of engineering role are you looking for, such as software, civil, or mechanical?",
+      "Which city or region in Texas would you like to search in?"
+    ],
+    "answers_given": [
+      "Software Engineering",
+      "Austin"
+    ],
+    "postings_analysed": 59,
+    "assumptions": [
+      "User specified engineering discipline Software Engineering; assumed Software Engineer",
+      "Currency assumed to be USD based on location",
+      "Work mode was not specified and was ignored in the search.",
+      "Seniority was not specified and was ignored in the search.",
+      "Salary statistics use only disclosed salaries (8 of 59 relevant postings); Adzuna-predicted salaries are excluded.",
+      "Adzuna returns shortened job descriptions, so skill counts are lower bounds and the percentages understate true demand.",
+      "Hiring outlook is inferred from demand-side posting data only; candidate supply was not measured."
+    ]
+  }
+}
