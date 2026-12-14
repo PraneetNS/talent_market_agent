@@ -15,6 +15,7 @@ from .analysis import (
     COUNTRY_CURRENCY,
     MIN_RELEVANT_POSTINGS,
     build_facts,
+    choose_outlook,
     clean_annual_salary,
     confidence_for,
     derive_metro_parents,
@@ -638,6 +639,7 @@ def merge_analysis_node(state: ScoutState) -> dict:
         merge_key=normalize_company,
     )
     top_employer_postings = sum(list(employers.values())[:5])
+    recency = recency_stats(relevant)
     merged = {
         "relevant_count": len(relevant),
         "total_fetched": len(state["postings"]),
@@ -652,7 +654,14 @@ def merge_analysis_node(state: ScoutState) -> dict:
         "salary_stats": stats,
         "postings_with_salary": disclosed,
         "pay_disclosure_share": disclosed / len(relevant) if relevant else 0.0,
-        "recency_stats": recency_stats(relevant),
+        "recency_stats": recency,
+        "outlook_signals": {
+            "relevant_count": len(relevant),
+            "distinct_employers": len(employers),
+            "fresh_14d_share": recency["share_last_14_days"],
+            "median_age_days": recency["median_age_days"],
+            "thin_evidence": state["retry_count"] >= 2 and len(relevant) < MIN_RELEVANT_POSTINGS,
+        },
     }
     return {"merged_analysis": merged, "assumptions": assumptions}
 
@@ -708,7 +717,7 @@ def write_brief_node(state: ScoutState) -> dict:
             summary = f"No relevant postings were found for {request.role} in {location}{ending}"
             if plan and plan.location_widened:
                 summary = f"{scope_text(request, plan)} {summary}"
-            reason = "Not assessed from data: no relevant postings were found."
+            _, reason = choose_outlook({"relevant_count": 0})
             notes = []
         notes += ["The Competitive label is a neutral default when no evidence is available.", DEMAND_ONLY_NOTE]
         brief = MarketBrief(
@@ -736,6 +745,17 @@ def write_brief_node(state: ScoutState) -> dict:
     skills = list(merged["top_skills"])
     errors = []
     notes = [DEMAND_ONLY_NOTE]
+    signals = merged["outlook_signals"]
+    label, rule = choose_outlook(signals)
+    evidence = (
+        f"{signals['relevant_count']:,} relevant postings across "
+        f"{signals['distinct_employers']:,} distinct employers"
+    )
+    measured = [evidence]
+    if signals["median_age_days"] is not None:
+        measured.append(f"median posting age {signals['median_age_days']:.1f} days")
+    if signals["fresh_14d_share"] is not None:
+        measured.append(f"{signals['fresh_14d_share']:.0%} fresh within 14 days among dated postings")
     try:
         draft = invoke_structured(
             BriefDraft,
@@ -755,23 +775,23 @@ def write_brief_node(state: ScoutState) -> dict:
                     "each grounded in its fact_id. Say skills are mentioned in posting text, "
                     "never required by a percentage of employers. Choose the suggested title "
                     "and three to six skills exactly from the supplied lists, or all skills "
-                    "if fewer than three. Favourable means plenty of talent relative to "
-                    "demand and standard pay is competitive. Competitive means many employers "
-                    "are chasing the same profile, so pay and ad quality matter. Hard to fill "
-                    "means scarce talent or high demand, with a potential long time-to-hire "
-                    "or premium pay. The outlook reason must state it uses demand-side signals "
-                    "only, in one sentence citing at least two numbers from different facts. "
-                    "Say many employers only if you cite the distinct-employer count. "
-                    "Do not claim candidate supply was measured."
+                    "if fewer than three. The hiring outlook label is already decided. "
+                    "Echo the supplied label and write a one-line reason using demand-side "
+                    "signals only. Quote the rule text and the first measured signal exactly "
+                    "to cite both posting and employer counts. Use only the supplied numbers "
+                    "and do not claim candidate supply was measured."
                 ),
                 HumanMessage(
-                    json.dumps({"facts": facts, "titles": titles, "skills": skills}, ensure_ascii=False)
+                    json.dumps({
+                        "facts": facts, "titles": titles, "skills": skills,
+                        "outlook_label": label, "outlook_rule": rule,
+                        "outlook_signals": signals, "measured_signals": measured,
+                    }, ensure_ascii=False)
                 ),
             ],
         )
     except StructuredOutputError:
         errors.append("Brief drafting failed after retries. Used measured facts.")
-        notes.append("The Competitive label is a neutral default because brief drafting failed.")
         draft = _fallback_draft(facts, request.role, skills)
 
     summary = draft.summary.strip()
@@ -833,21 +853,14 @@ def write_brief_node(state: ScoutState) -> dict:
         valid_skills[key] for skill in draft.top_skills
         if (key := normalize_skill(skill).casefold()) in valid_skills
     )
-    # Cite volume and employer breadth explicitly so each number has a separate source.
-    label = draft.hiring_outlook.label
-    implication = {
-        "Favourable": "standard pay may be competitive",
-        "Competitive": "pay and ad quality matter",
-        "Hard to fill": "hiring may take longer or require premium pay",
-    }[label]
-    evidence = (
-        f"{merged['relevant_count']:,} relevant postings across "
-        f"{merged['distinct_employers']:,} distinct employers"
-    )
-    reason = (
-        f"Competitive is a neutral default because drafting failed, with demand-side evidence of {evidence}."
-        if errors else f"Demand-side signals show {evidence}, suggesting {implication}."
-    )
+    reason = draft.hiring_outlook.reason.strip()
+    if (
+        rule.casefold() not in reason.casefold()
+        or evidence not in reason
+        or len(reason.splitlines()) != 1
+        or not _numbers(reason) <= _numbers(" ".join([rule, *measured]))
+    ):
+        reason = f"Demand-side signals ({', '.join(measured)}) support this label because {rule}."
     brief = MarketBrief(
         summary=summary,
         insights=insights,

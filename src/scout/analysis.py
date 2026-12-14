@@ -53,6 +53,39 @@ MIN_SALARY_SAMPLE = 5
 # Require a baseline of 30 relevant titles before proceeding without broadening.
 MIN_RELEVANT_POSTINGS = 30
 
+# Judgment-call thresholds on demand-side posting data only. They are unvalidated.
+LONG_OPEN_DAYS = 21
+THIN_HARD_TO_FILL_LIMIT = 15
+FAVOURABLE_POSTING_LIMIT = 60
+FAVOURABLE_EMPLOYER_LIMIT = 30
+FAVOURABLE_FRESH_SHARE = 0.70
+FAVOURABLE_MEDIAN_AGE_DAYS = 10
+
+
+def choose_outlook(signals: dict) -> tuple[Literal["Favourable", "Competitive", "Hard to fill"], str]:
+    """Apply ordered demand rules independently of the brief-writing model."""
+    count = signals["relevant_count"]
+    if count == 0:
+        return "Competitive", "Not assessed from data: no relevant postings were found."
+    age = signals["median_age_days"]
+    fresh = signals["fresh_14d_share"]
+    if age is not None and age >= LONG_OPEN_DAYS:
+        return "Hard to fill", f"median posting age is at least {LONG_OPEN_DAYS} days"
+    if signals["thin_evidence"] and count < THIN_HARD_TO_FILL_LIMIT:
+        return "Hard to fill", f"the sample is thin with fewer than {THIN_HARD_TO_FILL_LIMIT} relevant postings"
+    if (
+        count < FAVOURABLE_POSTING_LIMIT
+        and signals["distinct_employers"] < FAVOURABLE_EMPLOYER_LIMIT
+        and fresh is not None and fresh >= FAVOURABLE_FRESH_SHARE
+        and age is not None and age <= FAVOURABLE_MEDIAN_AGE_DAYS
+    ):
+        return "Favourable", (
+            f"fewer than {FAVOURABLE_POSTING_LIMIT} postings and {FAVOURABLE_EMPLOYER_LIMIT} employers, "
+            f"with at least {FAVOURABLE_FRESH_SHARE:.0%} fresh within 14 days and median age at most "
+            f"{FAVOURABLE_MEDIAN_AGE_DAYS} days"
+        )
+    return "Competitive", "neither the hard-to-fill nor the favourable demand rule was met"
+
 COUNTRY_CURRENCY = {
     "in": "INR", "us": "USD", "gb": "GBP", "au": "AUD",
     "ca": "CAD", "de": "EUR", "fr": "EUR",

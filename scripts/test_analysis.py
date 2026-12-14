@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from scout.analysis import derive_metro_parents, is_relevant_title, location_matches, normalize_company
+from scout.analysis import choose_outlook, derive_metro_parents, is_relevant_title, location_matches, normalize_company
 from scout.schemas import Posting
 
 
@@ -71,3 +71,17 @@ if __name__ == "__main__":
     mysore = posting.model_copy(update={"location": "Mysore, Karnataka", "location_area": ["India", "Karnataka", "Mysore"]})
     assert not location_matches(mysore, ["Bangalore", "Bengaluru"])
     print("County matching applies only to a parent inferred from a strict area match.")
+
+    signals = {
+        "relevant_count": 35, "distinct_employers": 20, "fresh_14d_share": 0.70,
+        "median_age_days": 10, "thin_evidence": False,
+    }
+    assert choose_outlook({"relevant_count": 0}) == (
+        "Competitive", "Not assessed from data: no relevant postings were found."
+    )
+    assert choose_outlook({**signals, "median_age_days": 21})[0] == "Hard to fill"
+    assert choose_outlook({**signals, "relevant_count": 14, "thin_evidence": True})[0] == "Hard to fill"
+    assert choose_outlook(signals)[0] == "Favourable"
+    assert choose_outlook({**signals, "relevant_count": 60})[0] == "Competitive"
+    assert choose_outlook({**signals, "median_age_days": None})[0] == "Competitive"
+    print("Outlook rules cover the empty, hard-to-fill, favourable, and competitive cases.")
