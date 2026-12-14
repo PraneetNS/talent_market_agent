@@ -5,3 +5,4 @@ langchain-google-genai
 pydantic>=2
 httpx
 python-dotenv
+streamlit
