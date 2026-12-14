@@ -18,6 +18,14 @@ TITLE_IGNORED_TOKENS = {
     "intern", "trainee", "i", "ii", "iii", "and", "of", "the", "for",
 }
 
+# Employers use these role words interchangeably in job titles.
+TOKEN_SYNONYMS = {
+    "developer": "engineer",
+    "programmer": "engineer",
+    "engr": "engineer",
+    "engineering": "engineer",
+}
+
 SKILL_ALIASES = {
     "postgres": "PostgreSQL",
     "postgresql": "PostgreSQL",
@@ -64,11 +72,20 @@ HIGH_CONFIDENCE_MIN = 50
 MEDIUM_CONFIDENCE_MIN = 15
 
 
+def normalize_token(token: str) -> str:
+    """Match common role synonyms and plurals with one rule on both sides."""
+    token = TOKEN_SYNONYMS.get(token, token)
+    return token[:-1] if len(token) > 3 and token.endswith("s") else token
+
+
 def is_relevant_title(title: str, title_variants: list[str]) -> bool:
     """Require the full role vocabulary so shared fragments do not inflate coverage."""
-    title_tokens = set(re.findall(r"[a-z0-9+#]+", title.lower()))
+    title_tokens = {normalize_token(token) for token in re.findall(r"[a-z0-9+#]+", title.lower())}
     for variant in title_variants:
-        required = set(re.findall(r"[a-z0-9+#]+", variant.lower())) - TITLE_IGNORED_TOKENS
+        required = {
+            normalize_token(token) for token in re.findall(r"[a-z0-9+#]+", variant.lower())
+            if token not in TITLE_IGNORED_TOKENS
+        }
         if required and required <= title_tokens:
             return True
     return False

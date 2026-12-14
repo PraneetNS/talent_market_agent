@@ -20,6 +20,18 @@ if __name__ == "__main__":
     assert not is_relevant_title("Developer (C#)", ["Senior C++ Developer"])
     assert not is_relevant_title("Anything", ["Senior II"])
     print("Title relevance checks passed.")
+    embedded = ["Embedded Engineer", "Firmware Engineer"]
+    for title in (
+        "Embedded Engr II", "Senior Embedded Software Engineer", "Embedded Developer",
+        "Senior Staff, Firmware Verification Engineering",
+    ):
+        assert is_relevant_title(title, embedded)
+    assert not is_relevant_title("Embedded Design", embedded)
+    assert not is_relevant_title("Financial Analyst", embedded)
+    assert is_relevant_title("Senior Data Analysts", ["Data Analyst"])
+    assert not is_relevant_title("Database Administrator", ["Data Analyst"])
+    assert not is_relevant_title("Data Entry Operator", ["Data Analyst"])
+    print("Title synonyms and plurals preserve whole-variant relevance.")
     assert normalize_company("Oracle") == normalize_company("Oracle Corporation")
     assert normalize_company("Capital One") != normalize_company("Capital One Financial")
     print("Employer normalization checks passed.")

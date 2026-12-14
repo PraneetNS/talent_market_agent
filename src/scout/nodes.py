@@ -164,7 +164,9 @@ def plan_node(state: ScoutState) -> dict:
         [
             SystemMessage(
                 "Plan an Adzuna job search for the hiring request. Provide two to four "
-                "genuinely different titles used for the same role. Do not add variants "
+                "genuinely different titles used for the same role. Always include the "
+                "broadest common title without technology or specialty qualifiers. For "
+                "Rust Embedded Engineer, include Embedded Engineer as well. Do not add variants "
                 "that only differ by seniority. Do not include seniority words such as "
                 "Junior, Senior, Lead, Staff, or Principal unless the user specified seniority. "
                 "Use the requested location and its two-letter Adzuna country code, "
